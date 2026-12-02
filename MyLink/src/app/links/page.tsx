@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 
 export default function LinksOnlyPage() {
-  const { profile, addLink, deleteLink } = useProfile();
+  const { profile, isLoaded, syncError, addLink, deleteLink } = useProfile();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
@@ -31,14 +31,15 @@ export default function LinksOnlyPage() {
     }
   };
 
-  const handleAddLinkSubmit = (newLink: Omit<LinkItem, "id">) => {
-    addLink(newLink);
-    showToast("새로운 링크를 추가했어요");
+  const handleAddLinkSubmit = async (newLink: Omit<LinkItem, "id">) => {
+    const ok = await addLink(newLink);
+    showToast(ok ? "새로운 링크를 저장했어요" : "링크 저장에 실패했어요");
+    return ok;
   };
 
-  const handleDeleteLink = (linkId: string) => {
-    deleteLink(linkId);
-    showToast("링크를 삭제했어요");
+  const handleDeleteLink = async (linkId: string) => {
+    const ok = await deleteLink(linkId);
+    showToast(ok ? "링크를 삭제했어요" : "링크 삭제에 실패했어요");
   };
 
   return (
@@ -67,6 +68,16 @@ export default function LinksOnlyPage() {
           </Link>
         </header>
 
+        {/* Firestore 연결 오류 안내 배너 */}
+        {syncError && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs leading-relaxed text-destructive"
+          >
+            {syncError}
+          </div>
+        )}
+
         {/* 링크 목록 섹션 (shadcn/ui Card & LinkItemRow) */}
         <section aria-label="링크 목록">
           <Card className="p-0 overflow-hidden bg-card shadow-card border border-black/[0.03]">
@@ -85,7 +96,22 @@ export default function LinksOnlyPage() {
               </Button>
             </div>
             <div className="flex flex-col divide-y divide-border/60">
-              {profile.links.length === 0 ? (
+              {!isLoaded ? (
+                <div className="flex flex-col gap-3 p-5">
+                  {[0, 1, 2].map((idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-3.5 animate-pulse"
+                    >
+                      <div className="size-11 rounded-[14px] bg-muted shrink-0" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-3.5 w-28 rounded-md bg-muted" />
+                        <div className="h-3 w-48 rounded-md bg-muted/70" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : profile.links.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted-foreground">
                   등록된 링크가 없어요. 상단의 &apos;+ 추가&apos;를 눌러보세요.
                 </div>

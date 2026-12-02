@@ -2,90 +2,111 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { DEFAULT_PROFILE, ProfileData, LinkItem } from "@/data/links";
-
-const STORAGE_KEY = "mylink_profile_data";
+import {
+  subscribeLinks,
+  addLinkToFirestore,
+  deleteLinkFromFirestore,
+  resetLinksInFirestore,
+  formatFirestoreError,
+} from "@/lib/firestore-links";
 
 export function useProfile() {
   const [profile, setProfile] = useState<ProfileData>(DEFAULT_PROFILE);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  // 브라우저 로컬 스토리지에서 데이터 로드
+  // Firestore users/anonymous/links 컬렉션 실시간 구독
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        setProfile(parsed);
+    const unsubscribe = subscribeLinks(
+      (links) => {
+        setProfile((prev) => ({
+          ...prev,
+          links,
+        }));
+        setSyncError(null);
+        setIsLoaded(true);
+      },
+      (errorMessage) => {
+        setSyncError(errorMessage);
+        setIsLoaded(true);
       }
-    } catch (e) {
-      console.error("Failed to load profile from localStorage:", e);
-    } finally {
-      setIsLoaded(true);
-    }
+    );
+
+    return () => unsubscribe();
   }, []);
 
-  // 상태 변경 시 로컬 스토리지에 자동 저장
-  const saveProfile = useCallback((newProfile: ProfileData) => {
-    setProfile(newProfile);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newProfile));
-    } catch (e) {
-      console.error("Failed to save profile to localStorage:", e);
-    }
-  }, []);
-
-  // 링크 추가
+  // 링크 추가 (Firestore: users/anonymous/links)
   const addLink = useCallback(
-    (newLink: Omit<LinkItem, "id">) => {
-      const item: LinkItem = {
-        ...newLink,
-        id: `link-${Date.now()}`,
-      };
-      const updated: ProfileData = {
-        ...profile,
-        links: [item, ...profile.links], // 최상단에 추가
-      };
-      saveProfile(updated);
-      return item;
+    async (newLink: Omit<LinkItem, "id">): Promise<boolean> => {
+      setIsSaving(true);
+      setSyncError(null);
+
+      try {
+        await addLinkToFirestore(newLink);
+        return true;
+      } catch (e) {
+        console.error("Failed to add link to Firestore:", e);
+        setSyncError(formatFirestoreError(e));
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
     },
-    [profile, saveProfile]
+    []
   );
 
-  // 링크 삭제
-  const deleteLink = useCallback(
-    (linkId: string) => {
-      const updated: ProfileData = {
-        ...profile,
-        links: profile.links.filter((l) => l.id !== linkId),
-      };
-      saveProfile(updated);
-    },
-    [profile, saveProfile]
-  );
+  // 링크 삭제 (Firestore: users/anonymous/links/{linkId})
+  const deleteLink = useCallback(async (linkId: string): Promise<boolean> => {
+    setIsSaving(true);
+    setSyncError(null);
 
-  // 기본값 초기화
-  const resetToDefault = useCallback(() => {
     try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch (e) {}
-    setProfile(DEFAULT_PROFILE);
+      await deleteLinkFromFirestore(linkId);
+      return true;
+    } catch (e) {
+      console.error("Failed to delete link from Firestore:", e);
+      setSyncError(formatFirestoreError(e));
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  }, []);
+
+  // 기본값 초기화 (Firestore: users/anonymous/links)
+  const resetToDefault = useCallback(async (): Promise<boolean> => {
+    setIsSaving(true);
+    setSyncError(null);
+
+    try {
+      await resetLinksInFirestore();
+      return true;
+    } catch (e) {
+      console.error("Failed to reset links in Firestore:", e);
+      setSyncError(formatFirestoreError(e));
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
   }, []);
 
   // 프로필 정보 업데이트
   const updateProfile = useCallback(
-    (patch: Partial<ProfileData>) => {
-      const updated: ProfileData = {
-        ...profile,
+    async (patch: Partial<ProfileData>): Promise<boolean> => {
+      setProfile((prev) => ({
+        ...prev,
         ...patch,
-      };
-      saveProfile(updated);
+      }));
+      return true;
     },
-    [profile, saveProfile]
+    []
   );
 
   return {
     profile,
     isLoaded,
+    isSaving,
+    syncError,
     addLink,
     deleteLink,
     resetToDefault,

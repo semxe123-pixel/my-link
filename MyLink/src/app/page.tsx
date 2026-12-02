@@ -11,7 +11,15 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
 export default function Home() {
-  const { profile, addLink, deleteLink, resetToDefault } = useProfile();
+  const {
+    profile,
+    isLoaded,
+    isSaving,
+    syncError,
+    addLink,
+    deleteLink,
+    resetToDefault,
+  } = useProfile();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
@@ -44,20 +52,21 @@ export default function Home() {
     }
   };
 
-  const handleAddLinkSubmit = (newLink: Omit<LinkItem, "id">) => {
-    addLink(newLink);
-    showToast("새로운 링크를 추가했어요");
+  const handleAddLinkSubmit = async (newLink: Omit<LinkItem, "id">) => {
+    const ok = await addLink(newLink);
+    showToast(ok ? "새로운 링크를 저장했어요" : "링크 저장에 실패했어요");
+    return ok;
   };
 
-  const handleDeleteLink = (linkId: string) => {
-    deleteLink(linkId);
-    showToast("링크를 삭제했어요");
+  const handleDeleteLink = async (linkId: string) => {
+    const ok = await deleteLink(linkId);
+    showToast(ok ? "링크를 삭제했어요" : "링크 삭제에 실패했어요");
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     if (confirm("초기 기본값으로 복원할까요?")) {
-      resetToDefault();
-      showToast("기본값으로 초기화했어요");
+      const ok = await resetToDefault();
+      showToast(ok ? "기본값으로 초기화했어요" : "초기화에 실패했어요");
     }
   };
 
@@ -102,6 +111,7 @@ export default function Home() {
               type="button"
               variant="ghost"
               size="sm"
+              disabled={isSaving}
               onClick={handleReset}
               title="데모 데이터 기본값으로 초기화"
               className="h-9 px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground rounded-lg"
@@ -138,6 +148,16 @@ export default function Home() {
             </Button>
           </div>
         </header>
+
+        {/* Firestore 연결 오류 안내 배너 */}
+        {syncError && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs leading-relaxed text-destructive"
+          >
+            {syncError}
+          </div>
+        )}
 
         {/* 메인 프로필 카드 */}
         <ProfileCard profile={profile} />
@@ -178,7 +198,22 @@ export default function Home() {
 
             {/* 링크 목록 */}
             <div className="flex flex-col divide-y divide-border/60">
-              {profile.links.length === 0 ? (
+              {!isLoaded ? (
+                <div className="flex flex-col gap-3 p-5">
+                  {[0, 1, 2].map((idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-3.5 animate-pulse"
+                    >
+                      <div className="size-11 rounded-[14px] bg-muted shrink-0" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-3.5 w-28 rounded-md bg-muted" />
+                        <div className="h-3 w-48 rounded-md bg-muted/70" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : profile.links.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted-foreground">
                   등록된 링크가 없어요. 상단의 &apos;링크 추가&apos;를 눌러보세요.
                 </div>

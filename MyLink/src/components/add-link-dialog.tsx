@@ -74,7 +74,7 @@ export type LinkFormValues = z.infer<typeof linkFormSchema>;
 interface AddLinkDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAddLink: (link: Omit<LinkItem, "id">) => void;
+  onAddLink: (link: Omit<LinkItem, "id">) => Promise<boolean> | boolean | void;
 }
 
 const ICON_OPTIONS: { type: LinkItem["icon"]; label: string }[] = [
@@ -134,7 +134,7 @@ export function AddLinkDialog({ open, onOpenChange, onAddLink }: AddLinkDialogPr
   };
 
   // 폼 제출 핸들러
-  const onSubmit = (data: LinkFormValues) => {
+  const onSubmit = async (data: LinkFormValues) => {
     const trimmedUrl = data.url.trim();
     const isCopyAction =
       data.icon === "email" ||
@@ -150,7 +150,7 @@ export function AddLinkDialog({ open, onOpenChange, onAddLink }: AddLinkDialogPr
       formattedUrl = `https://${formattedUrl}`;
     }
 
-    onAddLink({
+    const result = await onAddLink({
       title: data.title.trim(),
       subtitle:
         (data.subtitle && data.subtitle.trim()) ||
@@ -160,7 +160,9 @@ export function AddLinkDialog({ open, onOpenChange, onAddLink }: AddLinkDialogPr
       isCopyAction,
     });
 
-    onOpenChange(false);
+    if (result !== false) {
+      onOpenChange(false);
+    }
   };
 
   return (
@@ -346,7 +348,7 @@ export function AddLinkDialog({ open, onOpenChange, onAddLink }: AddLinkDialogPr
               disabled={isSubmitting}
               className="h-12 flex-1 rounded-xl bg-primary text-white font-bold hover:bg-primary/90 active:scale-[0.985] shadow-[0_4px_12px_rgba(49,130,246,0.25)]"
             >
-              추가하기
+              {isSubmitting ? "저장 중..." : "추가하기"}
             </Button>
           </DialogFooter>
         </form>
