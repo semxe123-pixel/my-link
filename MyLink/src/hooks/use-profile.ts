@@ -4,19 +4,27 @@ import { useState, useEffect, useCallback } from "react";
 import { DEFAULT_PROFILE, ProfileData, LinkItem } from "@/data/links";
 import {
   subscribeLinks,
+  fetchLinksFromFirestore,
   addLinkToFirestore,
   deleteLinkFromFirestore,
   resetLinksInFirestore,
   formatFirestoreError,
 } from "@/lib/firestore-links";
 
+const INITIAL_PROFILE_STATE: ProfileData = {
+  ...DEFAULT_PROFILE,
+  links: [],
+};
+
 export function useProfile() {
-  const [profile, setProfile] = useState<ProfileData>(DEFAULT_PROFILE);
+  const [profile, setProfile] = useState<ProfileData>(INITIAL_PROFILE_STATE);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [deletingLinkId, setDeletingLinkId] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  // Firestore users/anonymous/links 컬렉션 실시간 구독
+  // 페이지 로드 시 Firestore(users/anonymous/links, createdAt 최신순) 실시간 구독
   useEffect(() => {
     const unsubscribe = subscribeLinks(
       (links) => {
@@ -36,7 +44,29 @@ export function useProfile() {
     return () => unsubscribe();
   }, []);
 
+  // 수동 새로고침 (createdAt 최신순 재조회)
+  const refreshLinks = useCallback(async (): Promise<boolean> => {
+    setIsRefreshing(true);
+    try {
+      const links = await fetchLinksFromFirestore();
+      setProfile((prev) => ({
+        ...prev,
+        links,
+      }));
+      setSyncError(null);
+      return true;
+    } catch (e) {
+      console.error("Failed to fetch links from Firestore:", e);
+      setSyncError(formatFirestoreError(e));
+      return false;
+    } finally {
+      setIsLoaded(true);
+      setIsRefreshing(false);
+    }
+  }, []);
+
   // 링크 추가 (Firestore: users/anonymous/links)
+  // 저장 완료 시 onSnapshot 실시간 리스너가 createdAt 최신순으로 목록을 즉시 갱신합니다.
   const addLink = useCallback(
     async (newLink: Omit<LinkItem, "id">): Promise<boolean> => {
       setIsSaving(true);
@@ -59,6 +89,7 @@ export function useProfile() {
   // 링크 삭제 (Firestore: users/anonymous/links/{linkId})
   const deleteLink = useCallback(async (linkId: string): Promise<boolean> => {
     setIsSaving(true);
+    setDeletingLinkId(linkId);
     setSyncError(null);
 
     try {
@@ -69,6 +100,7 @@ export function useProfile() {
       setSyncError(formatFirestoreError(e));
       return false;
     } finally {
+      setDeletingLinkId(null);
       setIsSaving(false);
     }
   }, []);
@@ -106,7 +138,10 @@ export function useProfile() {
     profile,
     isLoaded,
     isSaving,
+    isRefreshing,
+    deletingLinkId,
     syncError,
+    refreshLinks,
     addLink,
     deleteLink,
     resetToDefault,

@@ -3,14 +3,15 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   onSnapshot,
+  orderBy,
+  query,
   serverTimestamp,
-  setDoc,
   Timestamp,
   writeBatch,
   type FirestoreError,
+  type QueryDocumentSnapshot,
   type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -19,14 +20,14 @@ import { DEFAULT_LINKS, type LinkItem } from "@/data/links";
 export const ANONYMOUS_USER_ID = "anonymous";
 export const LINKS_COLLECTION_PATH = `users/${ANONYMOUS_USER_ID}/links`;
 
-const getUserDocRef = (userId: string = ANONYMOUS_USER_ID) =>
-  doc(db, "users", userId);
-
 const getLinksCollectionRef = (userId: string = ANONYMOUS_USER_ID) =>
   collection(db, "users", userId, "links");
 
 const getLinkDocRef = (linkId: string, userId: string = ANONYMOUS_USER_ID) =>
   doc(db, "users", userId, "links", linkId);
+
+const getLinksLatestQuery = (userId: string = ANONYMOUS_USER_ID) =>
+  query(getLinksCollectionRef(userId), orderBy("createdAt", "desc"));
 
 const VALID_ICONS: ReadonlySet<LinkItem["icon"]> = new Set([
   "github",
@@ -42,6 +43,49 @@ function normalizeIcon(icon: unknown): LinkItem["icon"] {
     return icon as LinkItem["icon"];
   }
   return "link";
+}
+
+function getCreatedAtMillis(value: unknown, hasPendingWrites: boolean): number {
+  if (value instanceof Timestamp) {
+    return value.toMillis();
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "toMillis" in value &&
+    typeof (value as { toMillis: unknown }).toMillis === "function"
+  ) {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  if (typeof value === "number") {
+    return value;
+  }
+  // 방금 추가되어 serverTimestamp 확정 전(pending write)인 문서는 최상단에 배치
+  return hasPendingWrites ? Date.now() + 100_000 : 0;
+}
+
+function mapSnapshotDocsToLinks(docs: QueryDocumentSnapshot[]): LinkItem[] {
+  const entries = docs.map((docSnap) => {
+    const data = docSnap.data();
+    return {
+      createdAtMs: getCreatedAtMillis(
+        data.createdAt,
+        docSnap.metadata.hasPendingWrites
+      ),
+      item: {
+        id: docSnap.id,
+        title: typeof data.title === "string" ? data.title : "",
+        subtitle: typeof data.subtitle === "string" ? data.subtitle : "",
+        url: typeof data.url === "string" ? data.url : "",
+        icon: normalizeIcon(data.icon),
+        isCopyAction: Boolean(data.isCopyAction),
+      } satisfies LinkItem,
+    };
+  });
+
+  // Firestore orderBy("createdAt", "desc") 결과를 유지하되 pending write 순서를 안정화
+  entries.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return entries.map((entry) => entry.item);
 }
 
 /**
@@ -63,6 +107,36 @@ export function formatFirestoreError(error: unknown): string {
     default:
       return "Firebase Firestore와 통신하는 중 오류가 발생했어요.";
   }
+}
+
+/**
+ * users/anonymous/links 컬렉션에서 링크 목록을 createdAt 최신순으로 1회 조회합니다.
+ */
+export async function fetchLinksFromFirestore(
+  userId: string = ANONYMOUS_USER_ID
+): Promise<LinkItem[]> {
+  const snapshot = await getDocs(getLinksLatestQuery(userId));
+  return mapSnapshotDocsToLinks(snapshot.docs);
+}
+
+/**
+ * users/anonymous/links 컬렉션을 createdAt 최신순으로 실시간 구독합니다.
+ */
+export function subscribeLinks(
+  onData: (links: LinkItem[]) => void,
+  onError: (message: string, rawError: unknown) => void,
+  userId: string = ANONYMOUS_USER_ID
+): Unsubscribe {
+  return onSnapshot(
+    getLinksLatestQuery(userId),
+    (snapshot) => {
+      onData(mapSnapshotDocsToLinks(snapshot.docs));
+    },
+    (error) => {
+      console.error("Firestore links subscription error:", error);
+      onError(formatFirestoreError(error), error);
+    }
+  );
 }
 
 /**
@@ -122,126 +196,5 @@ export async function resetLinksInFirestore(
     });
   });
 
-  batch.set(
-    getUserDocRef(userId),
-    { initialized: true, updatedAt: serverTimestamp() },
-    { merge: true }
-  );
-
   await batch.commit();
-}
-
-/**
- * 최초 1회(users/anonymous 문서에 initialized가 없는 경우) 기본 링크를 시딩합니다.
- */
-async function seedDefaultLinksIfNeeded(
-  userId: string = ANONYMOUS_USER_ID
-): Promise<void> {
-  const userRef = getUserDocRef(userId);
-  const userSnap = await getDoc(userRef);
-
-  if (userSnap.exists() && userSnap.data()?.initialized === true) {
-    return;
-  }
-
-  const linksRef = getLinksCollectionRef(userId);
-  const batch = writeBatch(db);
-  const baseTime = Date.now();
-
-  DEFAULT_LINKS.forEach((link, index) => {
-    const linkDocRef = doc(linksRef, link.id);
-    batch.set(linkDocRef, {
-      title: link.title,
-      subtitle: link.subtitle,
-      url: link.url,
-      icon: link.icon,
-      isCopyAction: Boolean(link.isCopyAction),
-      createdAt: Timestamp.fromMillis(baseTime - index * 1000),
-    });
-  });
-
-  batch.set(
-    userRef,
-    { initialized: true, updatedAt: serverTimestamp() },
-    { merge: true }
-  );
-
-  await batch.commit();
-}
-
-function getCreatedAtMillis(value: unknown, hasPendingWrites: boolean): number {
-  if (value instanceof Timestamp) {
-    return value.toMillis();
-  }
-  if (
-    typeof value === "object" &&
-    value !== null &&
-    "toMillis" in value &&
-    typeof (value as { toMillis: unknown }).toMillis === "function"
-  ) {
-    return (value as { toMillis: () => number }).toMillis();
-  }
-  if (typeof value === "number") {
-    return value;
-  }
-  // 방금 로컬에서 추가되어 serverTimestamp 확정 전인 문서는 최상단에 배치
-  return hasPendingWrites ? Date.now() + 100_000 : 0;
-}
-
-/**
- * users/anonymous/links 컬렉션을 실시간으로 구독합니다.
- */
-export function subscribeLinks(
-  onData: (links: LinkItem[]) => void,
-  onError: (message: string, rawError: unknown) => void,
-  userId: string = ANONYMOUS_USER_ID
-): Unsubscribe {
-  const linksRef = getLinksCollectionRef(userId);
-  let hasCheckedInitialSeed = false;
-
-  return onSnapshot(
-    linksRef,
-    (snapshot) => {
-      if (snapshot.empty && !hasCheckedInitialSeed) {
-        hasCheckedInitialSeed = true;
-        seedDefaultLinksIfNeeded(userId).catch((err) => {
-          console.error("Failed to seed default links to Firestore:", err);
-          onError(formatFirestoreError(err), err);
-        });
-      } else if (!snapshot.empty) {
-        hasCheckedInitialSeed = true;
-        // 이미 문서가 존재하면 initialized 플래그를 조용히 보장
-        setDoc(
-          getUserDocRef(userId),
-          { initialized: true },
-          { merge: true }
-        ).catch(() => {});
-      }
-
-      const linksWithOrder = snapshot.docs.map((docSnap) => {
-        const data = docSnap.data();
-        return {
-          createdAtMs: getCreatedAtMillis(
-            data.createdAt,
-            docSnap.metadata.hasPendingWrites
-          ),
-          item: {
-            id: docSnap.id,
-            title: typeof data.title === "string" ? data.title : "",
-            subtitle: typeof data.subtitle === "string" ? data.subtitle : "",
-            url: typeof data.url === "string" ? data.url : "",
-            icon: normalizeIcon(data.icon),
-            isCopyAction: Boolean(data.isCopyAction),
-          } satisfies LinkItem,
-        };
-      });
-
-      linksWithOrder.sort((a, b) => b.createdAtMs - a.createdAtMs);
-      onData(linksWithOrder.map((entry) => entry.item));
-    },
-    (error) => {
-      console.error("Firestore links subscription error:", error);
-      onError(formatFirestoreError(error), error);
-    }
-  );
 }

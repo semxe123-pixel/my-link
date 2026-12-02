@@ -15,11 +15,15 @@ export default function Home() {
     profile,
     isLoaded,
     isSaving,
+    isRefreshing,
+    deletingLinkId,
     syncError,
+    refreshLinks,
     addLink,
     deleteLink,
     resetToDefault,
   } = useProfile();
+  const isUpdating = isSaving || isRefreshing;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
@@ -70,6 +74,13 @@ export default function Home() {
     }
   };
 
+  const handleRefresh = async () => {
+    const ok = await refreshLinks();
+    if (!ok) {
+      showToast("목록을 새로고침하지 못했어요");
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background flex justify-center items-start px-4 pt-6 pb-32">
       {/* 토스 피드백 토스트 */}
@@ -111,12 +122,12 @@ export default function Home() {
               type="button"
               variant="ghost"
               size="sm"
-              disabled={isSaving}
+              disabled={isUpdating}
               onClick={handleReset}
               title="데모 데이터 기본값으로 초기화"
               className="h-9 px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground rounded-lg"
             >
-              초기화
+              {isSaving && !deletingLinkId ? "초기화 중..." : "초기화"}
             </Button>
 
             {/* 공유 버튼 */}
@@ -167,34 +178,103 @@ export default function Home() {
           <Card className="p-0 overflow-hidden bg-card shadow-card border border-black/[0.03]">
             {/* 섹션 헤더 & 링크 추가 CTA */}
             <div className="flex items-center justify-between px-5 pt-4 pb-2">
-              <span className="text-sm font-bold text-foreground">
-                바로가기 <span className="text-xs font-normal text-muted-foreground">({profile.links.length})</span>
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-foreground">
+                  바로가기{" "}
+                  <span className="text-xs font-normal text-muted-foreground">
+                    ({profile.links.length})
+                  </span>
+                </span>
+                {isUpdating && isLoaded && (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-primary"
+                  >
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="animate-spin shrink-0"
+                    >
+                      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                    </svg>
+                    <span>{isSaving ? "저장 중" : "갱신 중"}</span>
+                  </span>
+                )}
+              </div>
 
-              {/* 링크 추가 다이얼로그 트리거 버튼 */}
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setIsAddDialogOpen(true)}
-                className="h-8 px-3 gap-1 rounded-full text-xs font-bold bg-secondary text-primary hover:bg-secondary/80 active:scale-95"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+              <div className="flex items-center gap-1.5">
+                {/* 수동 새로고침 버튼 */}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isUpdating}
+                  onClick={handleRefresh}
+                  title="목록 새로고침"
+                  aria-label="목록 새로고침"
+                  className="h-8 w-8 p-0 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground active:scale-95"
                 >
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-                <span>링크 추가</span>
-              </Button>
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={isRefreshing ? "animate-spin text-primary" : ""}
+                  >
+                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                    <path d="M3 3v5h5" />
+                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                    <path d="M16 16h5v5" />
+                  </svg>
+                </Button>
+
+                {/* 링크 추가 다이얼로그 트리거 버튼 */}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isSaving}
+                  onClick={() => setIsAddDialogOpen(true)}
+                  className="h-8 px-3 gap-1 rounded-full text-xs font-bold bg-secondary text-primary hover:bg-secondary/80 active:scale-95"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  <span>링크 추가</span>
+                </Button>
+              </div>
             </div>
+
+            {/* 업데이트/갱신 진행 표시 바 */}
+            {isUpdating && isLoaded && (
+              <div
+                aria-hidden="true"
+                className="h-0.5 w-full bg-secondary overflow-hidden"
+              >
+                <div className="h-full w-1/2 bg-primary/70 rounded-full animate-pulse mx-auto" />
+              </div>
+            )}
 
             {/* 링크 목록 */}
             <div className="flex flex-col divide-y divide-border/60">
@@ -224,6 +304,7 @@ export default function Home() {
                     link={link}
                     onCopyAction={handleCopyAction}
                     onDelete={handleDeleteLink}
+                    isDeleting={deletingLinkId === link.id}
                   />
                 ))
               )}

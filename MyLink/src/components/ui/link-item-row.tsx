@@ -8,6 +8,7 @@ export interface LinkItemRowProps {
   link: LinkItem;
   onCopyAction?: (link: LinkItem) => void;
   onDelete?: (id: string) => void;
+  isDeleting?: boolean;
   className?: string;
 }
 
@@ -79,6 +80,7 @@ export function LinkItemRow({
   link,
   onCopyAction,
   onDelete,
+  isDeleting = false,
   className,
 }: LinkItemRowProps) {
   const content = (
@@ -104,7 +106,12 @@ export function LinkItemRow({
   );
 
   return (
-    <div className="relative flex items-center w-full group/row">
+    <div
+      className={cn(
+        "relative flex items-center w-full group/row transition-opacity",
+        isDeleting && "opacity-50 pointer-events-none"
+      )}
+    >
       {link.isCopyAction ? (
         <button
           type="button"
@@ -154,31 +161,53 @@ export function LinkItemRow({
         </a>
       )}
 
-      {/* 선택적 삭제 버튼 (호버 또는 클릭 시 노출) */}
+      {/* 선택적 삭제 버튼 (호버 또는 삭제 중 노출) */}
       {onDelete && (
         <button
           type="button"
+          disabled={isDeleting}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
             onDelete(link.id);
           }}
-          title="링크 삭제"
-          className="absolute right-12 z-10 hidden group-hover/row:flex items-center justify-center size-7 rounded-lg bg-red-50 text-destructive hover:bg-destructive hover:text-white transition-all shadow-sm"
+          title={isDeleting ? "삭제 중" : "링크 삭제"}
+          className={cn(
+            "absolute right-12 z-10 items-center justify-center size-7 rounded-lg transition-all shadow-sm",
+            isDeleting
+              ? "flex bg-muted text-muted-foreground"
+              : "hidden group-hover/row:flex bg-red-50 text-destructive hover:bg-destructive hover:text-white"
+          )}
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          {isDeleting ? (
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="animate-spin"
+            >
+              <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+            </svg>
+          ) : (
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          )}
         </button>
       )}
     </div>
