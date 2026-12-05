@@ -280,9 +280,28 @@ function InlineEditForm({
         <Button
           type="submit"
           disabled={isBusy}
-          className="h-10 flex-1 rounded-xl bg-primary text-xs font-bold text-white hover:bg-primary/90 active:scale-[0.985]"
+          className="h-10 flex-1 gap-1.5 rounded-xl bg-primary text-xs font-bold text-white hover:bg-primary/90 active:scale-[0.985]"
         >
-          {isBusy ? "저장 중..." : "저장하기"}
+          {isBusy ? (
+            <>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="animate-spin shrink-0"
+              >
+                <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+              </svg>
+              <span>저장 중...</span>
+            </>
+          ) : (
+            "저장하기"
+          )}
         </Button>
       </div>
     </form>

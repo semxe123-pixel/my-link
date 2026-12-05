@@ -81,9 +81,28 @@ export function DeleteLinkDialog({
             variant="destructive"
             disabled={isDeleting}
             onClick={handleConfirm}
-            className="h-11 flex-1 rounded-xl font-bold active:scale-[0.985]"
+            className="h-11 flex-1 gap-1.5 rounded-xl font-bold active:scale-[0.985]"
           >
-            {isDeleting ? "삭제 중..." : "삭제하기"}
+            {isDeleting ? (
+              <>
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="animate-spin shrink-0"
+                >
+                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                </svg>
+                <span>삭제 중...</span>
+              </>
+            ) : (
+              "삭제하기"
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

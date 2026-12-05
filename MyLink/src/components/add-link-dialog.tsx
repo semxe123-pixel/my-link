@@ -86,7 +86,13 @@ export function AddLinkDialog({ open, onOpenChange, onAddLink }: AddLinkDialogPr
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (isSubmitting && !nextOpen) return;
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent className="max-w-[420px]">
         <DialogHeader>
           <DialogTitle>새로운 링크 추가</DialogTitle>
@@ -258,6 +264,7 @@ export function AddLinkDialog({ open, onOpenChange, onAddLink }: AddLinkDialogPr
             <Button
               type="button"
               variant="outline"
+              disabled={isSubmitting}
               onClick={() => onOpenChange(false)}
               className="h-12 flex-1 rounded-xl font-semibold border-border hover:bg-muted"
             >
@@ -266,9 +273,28 @@ export function AddLinkDialog({ open, onOpenChange, onAddLink }: AddLinkDialogPr
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="h-12 flex-1 rounded-xl bg-primary text-white font-bold hover:bg-primary/90 active:scale-[0.985] shadow-[0_4px_12px_rgba(49,130,246,0.25)]"
+              className="h-12 flex-1 gap-1.5 rounded-xl bg-primary text-white font-bold hover:bg-primary/90 active:scale-[0.985] shadow-[0_4px_12px_rgba(49,130,246,0.25)]"
             >
-              {isSubmitting ? "저장 중..." : "추가하기"}
+              {isSubmitting ? (
+                <>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="animate-spin shrink-0"
+                  >
+                    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                  </svg>
+                  <span>저장 중...</span>
+                </>
+              ) : (
+                "추가하기"
+              )}
             </Button>
           </DialogFooter>
         </form>
