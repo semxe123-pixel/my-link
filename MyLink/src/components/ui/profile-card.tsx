@@ -1,3 +1,5 @@
+"use client";
+
 import * as React from "react";
 import { ProfileData } from "@/data/links";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,15 +12,35 @@ export interface ProfileCardProps {
 }
 
 export function ProfileCard({ profile, className }: ProfileCardProps) {
+  const [imgError, setImgError] = React.useState(false);
+
+  React.useEffect(() => {
+    setImgError(false);
+  }, [profile.avatarUrl]);
+
   return (
     <Card className={cn("p-7 sm:p-8 bg-card shadow-card border border-black/[0.03]", className)}>
       <CardContent className="p-0 flex flex-col">
-        {/* 아바타 & 뱃지 행 */}
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex size-16 items-center justify-center rounded-full bg-gradient-to-br from-toss-blue-50 to-[#d4e8ff] text-2xl font-bold text-primary select-none">
-            {profile.avatarText}
-          </div>
-          <Badge variant="default" className="text-xs px-3 py-1 bg-secondary text-primary font-bold">
+        {/* 아바타 & 유저 이메일/뱃지 행 */}
+        <div className="flex items-center justify-between gap-3 mb-5">
+          {profile.avatarUrl && !imgError ? (
+            <img
+              src={profile.avatarUrl}
+              alt={`${profile.avatarText} 프로필 사진`}
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              className="size-16 rounded-full object-cover border border-black/[0.06] shadow-sm shrink-0"
+            />
+          ) : (
+            <div className="flex size-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-toss-blue-50 to-[#d4e8ff] text-2xl font-bold text-primary select-none">
+              {profile.avatarText}
+            </div>
+          )}
+          <Badge
+            variant="default"
+            title={profile.badge}
+            className="text-xs px-3 py-1 bg-secondary text-primary font-bold max-w-[230px] truncate"
+          >
             {profile.badge}
           </Badge>
         </div>

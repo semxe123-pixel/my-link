@@ -8,6 +8,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   Timestamp,
   updateDoc,
   writeBatch,
@@ -19,7 +20,25 @@ import { db } from "@/lib/firebase";
 import { DEFAULT_LINKS, type LinkItem } from "@/data/links";
 
 export const ANONYMOUS_USER_ID = "anonymous";
-export const LINKS_COLLECTION_PATH = `users/${ANONYMOUS_USER_ID}/links`;
+export const getLinksCollectionPath = (userId: string) => `users/${userId}/links`;
+export const LINKS_COLLECTION_PATH = getLinksCollectionPath(ANONYMOUS_USER_ID);
+
+/**
+ * 이메일 주소 앞부분(@ 이전)을 추출해 디스플레이네임을 만듭니다.
+ */
+export function getDisplayNameFromEmail(
+  email?: string | null,
+  fallback?: string | null
+): string {
+  const trimmedEmail = email?.trim();
+  if (trimmedEmail && trimmedEmail.includes("@")) {
+    const localPart = trimmedEmail.split("@")[0]?.trim();
+    if (localPart) return localPart;
+  }
+  return fallback?.trim() || "사용자";
+}
+
+const getUserDocRef = (userId: string) => doc(db, "users", userId);
 
 const getLinksCollectionRef = (userId: string = ANONYMOUS_USER_ID) =>
   collection(db, "users", userId, "links");
@@ -65,9 +84,30 @@ function getCreatedAtMillis(value: unknown, hasPendingWrites: boolean): number {
   return hasPendingWrites ? Date.now() + 100_000 : 0;
 }
 
+function getTimestampIsoString(value: unknown): string | undefined {
+  if (value instanceof Timestamp) {
+    return value.toDate().toISOString();
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "toDate" in value &&
+    typeof (value as { toDate: unknown }).toDate === "function"
+  ) {
+    return (value as { toDate: () => Date }).toDate().toISOString();
+  }
+  if (typeof value === "string" && value.trim()) {
+    return value;
+  }
+  return undefined;
+}
+
 function mapSnapshotDocsToLinks(docs: QueryDocumentSnapshot[]): LinkItem[] {
   const entries = docs.map((docSnap) => {
     const data = docSnap.data();
+    const updatedAtIso = getTimestampIsoString(
+      data.updated_at ?? data.updatedAt
+    );
     return {
       createdAtMs: getCreatedAtMillis(
         data.createdAt,
@@ -80,6 +120,7 @@ function mapSnapshotDocsToLinks(docs: QueryDocumentSnapshot[]): LinkItem[] {
         url: typeof data.url === "string" ? data.url : "",
         icon: normalizeIcon(data.icon),
         isCopyAction: Boolean(data.isCopyAction),
+        ...(updatedAtIso ? { updated_at: updatedAtIso } : {}),
       } satisfies LinkItem,
     };
   });
@@ -108,6 +149,28 @@ export function formatFirestoreError(error: unknown): string {
     default:
       return "Firebase Firestore와 통신하는 중 오류가 발생했어요.";
   }
+}
+
+/**
+ * users/{user.uid} 문서에 이메일 앞부분 기반 displayName 등 기본 유저 정보를 저장합니다.
+ */
+export async function syncUserProfileToFirestore(params: {
+  uid: string;
+  email?: string | null;
+  photoURL?: string | null;
+}): Promise<string> {
+  const displayName = getDisplayNameFromEmail(params.email);
+  await setDoc(
+    getUserDocRef(params.uid),
+    {
+      displayName,
+      email: params.email ?? "",
+      photoURL: params.photoURL ?? "",
+      updated_at: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return displayName;
 }
 
 /**
@@ -173,7 +236,7 @@ export async function updateLinkInFirestore(
     url: link.url,
     icon: link.icon,
     isCopyAction: Boolean(link.isCopyAction),
-    updatedAt: serverTimestamp(),
+    updated_at: serverTimestamp(),
   });
 }
 

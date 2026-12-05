@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import type { User } from "firebase/auth";
 import { DEFAULT_PROFILE, ProfileData, LinkItem } from "@/data/links";
 import {
   subscribeLinks,
@@ -9,52 +10,86 @@ import {
   updateLinkInFirestore,
   deleteLinkFromFirestore,
   resetLinksInFirestore,
+  syncUserProfileToFirestore,
+  getDisplayNameFromEmail,
   formatFirestoreError,
 } from "@/lib/firestore-links";
 
-const INITIAL_PROFILE_STATE: ProfileData = {
-  ...DEFAULT_PROFILE,
-  links: [],
-};
-
-export function useProfile() {
-  const [profile, setProfile] = useState<ProfileData>(INITIAL_PROFILE_STATE);
+export function useProfile(user: User | null) {
+  const userId = user?.uid ?? null;
+  const [links, setLinks] = useState<LinkItem[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [updatingLinkId, setUpdatingLinkId] = useState<string | null>(null);
   const [deletingLinkId, setDeletingLinkId] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [customPatch, setCustomPatch] = useState<Partial<ProfileData>>({});
 
-  // 페이지 로드 시 Firestore(users/anonymous/links, createdAt 최신순) 실시간 구독
+  // 로그인한 유저(user.uid)의 users/{user.uid}/links 컬렉션 실시간 구독
   useEffect(() => {
+    if (!userId) {
+      setLinks([]);
+      setSyncError(null);
+      setIsLoaded(true);
+      return;
+    }
+
+    setIsLoaded(false);
+    syncUserProfileToFirestore({
+      uid: userId,
+      email: user?.email,
+      photoURL: user?.photoURL,
+    }).catch(() => {});
+
     const unsubscribe = subscribeLinks(
-      (links) => {
-        setProfile((prev) => ({
-          ...prev,
-          links,
-        }));
+      (nextLinks) => {
+        setLinks(nextLinks);
         setSyncError(null);
         setIsLoaded(true);
       },
       (errorMessage) => {
         setSyncError(errorMessage);
         setIsLoaded(true);
-      }
+      },
+      userId
     );
 
     return () => unsubscribe();
-  }, []);
+  }, [userId]);
+
+  // 로그인한 유저 정보를 반영한 프로필 객체 구성 (디스플레이네임은 이메일 앞부분 사용)
+  const profile: ProfileData = useMemo(() => {
+    const email = user?.email?.trim();
+    const displayName = user
+      ? getDisplayNameFromEmail(email, user.displayName)
+      : "";
+    const avatarText = displayName
+      ? displayName.charAt(0).toUpperCase()
+      : DEFAULT_PROFILE.avatarText;
+
+    return {
+      ...DEFAULT_PROFILE,
+      avatarText,
+      avatarUrl: user?.photoURL ?? undefined,
+      badge: email || DEFAULT_PROFILE.badge,
+      greetingTitle: displayName
+        ? `안녕하세요,\n${displayName}님이에요`
+        : DEFAULT_PROFILE.greetingTitle,
+      contactEmail: email || DEFAULT_PROFILE.contactEmail,
+      ...customPatch,
+      links,
+    };
+  }, [user, customPatch, links]);
 
   // 수동 새로고침 (createdAt 최신순 재조회)
   const refreshLinks = useCallback(async (): Promise<boolean> => {
+    if (!userId) return false;
+
     setIsRefreshing(true);
     try {
-      const links = await fetchLinksFromFirestore();
-      setProfile((prev) => ({
-        ...prev,
-        links,
-      }));
+      const nextLinks = await fetchLinksFromFirestore(userId);
+      setLinks(nextLinks);
       setSyncError(null);
       return true;
     } catch (e) {
@@ -65,17 +100,21 @@ export function useProfile() {
       setIsLoaded(true);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [userId]);
 
-  // 링크 추가 (Firestore: users/anonymous/links)
-  // 저장 완료 시 onSnapshot 실시간 리스너가 createdAt 최신순으로 목록을 즉시 갱신합니다.
+  // 링크 추가 (Firestore: users/{user.uid}/links)
   const addLink = useCallback(
     async (newLink: Omit<LinkItem, "id">): Promise<boolean> => {
+      if (!userId) {
+        setSyncError("로그인 후 링크를 추가할 수 있어요.");
+        return false;
+      }
+
       setIsSaving(true);
       setSyncError(null);
 
       try {
-        await addLinkToFirestore(newLink);
+        await addLinkToFirestore(newLink, userId);
         return true;
       } catch (e) {
         console.error("Failed to add link to Firestore:", e);
@@ -85,18 +124,23 @@ export function useProfile() {
         setIsSaving(false);
       }
     },
-    []
+    [userId]
   );
 
-  // 링크 수정 (Firestore: users/anonymous/links/{linkId})
+  // 링크 수정 (Firestore: users/{user.uid}/links/{linkId})
   const updateLink = useCallback(
     async (linkId: string, updatedLink: Omit<LinkItem, "id">): Promise<boolean> => {
+      if (!userId) {
+        setSyncError("로그인 후 링크를 수정할 수 있어요.");
+        return false;
+      }
+
       setIsSaving(true);
       setUpdatingLinkId(linkId);
       setSyncError(null);
 
       try {
-        await updateLinkInFirestore(linkId, updatedLink);
+        await updateLinkInFirestore(linkId, updatedLink, userId);
         return true;
       } catch (e) {
         console.error("Failed to update link in Firestore:", e);
@@ -107,35 +151,48 @@ export function useProfile() {
         setIsSaving(false);
       }
     },
-    []
+    [userId]
   );
 
-  // 링크 삭제 (Firestore: users/anonymous/links/{linkId})
-  const deleteLink = useCallback(async (linkId: string): Promise<boolean> => {
-    setIsSaving(true);
-    setDeletingLinkId(linkId);
-    setSyncError(null);
+  // 링크 삭제 (Firestore: users/{user.uid}/links/{linkId})
+  const deleteLink = useCallback(
+    async (linkId: string): Promise<boolean> => {
+      if (!userId) {
+        setSyncError("로그인 후 링크를 삭제할 수 있어요.");
+        return false;
+      }
 
-    try {
-      await deleteLinkFromFirestore(linkId);
-      return true;
-    } catch (e) {
-      console.error("Failed to delete link from Firestore:", e);
-      setSyncError(formatFirestoreError(e));
-      return false;
-    } finally {
-      setDeletingLinkId(null);
-      setIsSaving(false);
-    }
-  }, []);
+      setIsSaving(true);
+      setDeletingLinkId(linkId);
+      setSyncError(null);
 
-  // 기본값 초기화 (Firestore: users/anonymous/links)
+      try {
+        await deleteLinkFromFirestore(linkId, userId);
+        return true;
+      } catch (e) {
+        console.error("Failed to delete link from Firestore:", e);
+        setSyncError(formatFirestoreError(e));
+        return false;
+      } finally {
+        setDeletingLinkId(null);
+        setIsSaving(false);
+      }
+    },
+    [userId]
+  );
+
+  // 기본값 초기화 (Firestore: users/{user.uid}/links)
   const resetToDefault = useCallback(async (): Promise<boolean> => {
+    if (!userId) {
+      setSyncError("로그인 후 초기화할 수 있어요.");
+      return false;
+    }
+
     setIsSaving(true);
     setSyncError(null);
 
     try {
-      await resetLinksInFirestore();
+      await resetLinksInFirestore(userId);
       return true;
     } catch (e) {
       console.error("Failed to reset links in Firestore:", e);
@@ -144,12 +201,12 @@ export function useProfile() {
     } finally {
       setIsSaving(false);
     }
-  }, []);
+  }, [userId]);
 
   // 프로필 정보 업데이트
   const updateProfile = useCallback(
     async (patch: Partial<ProfileData>): Promise<boolean> => {
-      setProfile((prev) => ({
+      setCustomPatch((prev) => ({
         ...prev,
         ...patch,
       }));

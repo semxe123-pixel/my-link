@@ -5,6 +5,7 @@ export interface LinkItem {
   url: string;
   icon: "github" | "blog" | "portfolio" | "linkedin" | "email" | "link";
   isCopyAction?: boolean;
+  updated_at?: string;
 }
 
 export interface Skill {
@@ -14,6 +15,7 @@ export interface Skill {
 
 export interface ProfileData {
   avatarText: string;
+  avatarUrl?: string;
   badge: string;
   greetingTitle: string;
   bioText: string;

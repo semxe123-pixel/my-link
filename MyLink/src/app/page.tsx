@@ -2,16 +2,29 @@
 
 import { useState } from "react";
 import { LinkItem } from "@/data/links";
+import { useAuth } from "@/hooks/use-auth";
 import { useProfile } from "@/hooks/use-profile";
 import { ProfileCard } from "@/components/ui/profile-card";
 import { LinkItemRow } from "@/components/ui/link-item-row";
 import { ToastSimple } from "@/components/ui/toast-simple";
 import { AddLinkDialog } from "@/components/add-link-dialog";
 import { DeleteLinkDialog } from "@/components/delete-link-dialog";
+import { AuthHeaderActions } from "@/components/auth-header-actions";
+import { LoginRequiredCard } from "@/components/login-required-card";
+import { ProfilePreviewDialog } from "@/components/profile-preview-dialog";
+import { getDisplayNameFromEmail } from "@/lib/firestore-links";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
 export default function Home() {
+  const {
+    user,
+    isAuthLoading,
+    isAuthenticating,
+    authError,
+    signInWithGoogle,
+    signOutUser,
+  } = useAuth();
   const {
     profile,
     isLoaded,
@@ -25,10 +38,12 @@ export default function Home() {
     updateLink,
     deleteLink,
     resetToDefault,
-  } = useProfile();
+  } = useProfile(user);
   const isUpdating = isSaving || isRefreshing;
+  const activeError = authError || syncError;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [deleteTargetLink, setDeleteTargetLink] = useState<LinkItem | null>(null);
 
   const showToast = (message: string) => {
@@ -95,6 +110,31 @@ export default function Home() {
     }
   };
 
+  const handleSignIn = async () => {
+    const signedInUser = await signInWithGoogle();
+    if (signedInUser) {
+      const displayName = getDisplayNameFromEmail(
+        signedInUser.email,
+        signedInUser.displayName
+      );
+      showToast(`${displayName}님으로 로그인했어요`);
+    }
+  };
+
+  const handleCopyPageLink = () => {
+    if (typeof window !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href);
+      showToast("내 페이지 링크를 복사했어요");
+    }
+  };
+
+  const handleSignOut = async () => {
+    const ok = await signOutUser();
+    if (ok) {
+      showToast("로그아웃했어요");
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background flex justify-center items-start px-4 pt-6 pb-32">
       {/* 토스 피드백 토스트 */}
@@ -117,6 +157,15 @@ export default function Home() {
           if (!open) setDeleteTargetLink(null);
         }}
         onConfirmDelete={handleConfirmDeleteLink}
+      />
+
+      {/* 내 페이지 미리 보기 모달 */}
+      <ProfilePreviewDialog
+        open={isPreviewOpen}
+        onOpenChange={setIsPreviewOpen}
+        profile={profile}
+        onCopyAction={handleCopyAction}
+        onCopyPageLink={handleCopyPageLink}
       />
 
       <main className="w-full max-w-[440px] flex flex-col gap-4">
@@ -143,61 +192,96 @@ export default function Home() {
           </div>
 
           <div className="flex items-center gap-1">
-            {/* 기본값 초기화 버튼 */}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={isUpdating}
-              onClick={handleReset}
-              title="데모 데이터 기본값으로 초기화"
-              className="h-9 px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground rounded-lg"
-            >
-              {isSaving && !deletingLinkId ? "초기화 중..." : "초기화"}
-            </Button>
+            {user && (
+              <>
+                {/* 기본값 초기화 버튼 */}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isUpdating}
+                  onClick={handleReset}
+                  title="데모 데이터 기본값으로 초기화"
+                  className="h-9 px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground rounded-lg"
+                >
+                  {isSaving && !deletingLinkId ? "초기화 중..." : "초기화"}
+                </Button>
 
-            {/* 공유 버튼 */}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleShare}
-              className="h-9 px-2.5 gap-1.5 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground active:scale-95 rounded-lg"
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="w-4 h-4 shrink-0"
-              >
-                <circle cx="18" cy="5" r="3" />
-                <circle cx="6" cy="12" r="3" />
-                <circle cx="18" cy="19" r="3" />
-                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-              </svg>
-              <span>공유</span>
-            </Button>
+                {/* 공유 버튼 */}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleShare}
+                  className="h-9 px-2 gap-1 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground active:scale-95 rounded-lg"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="w-[15px] h-[15px] shrink-0"
+                  >
+                    <circle cx="18" cy="5" r="3" />
+                    <circle cx="6" cy="12" r="3" />
+                    <circle cx="18" cy="19" r="3" />
+                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                  </svg>
+                  <span>공유</span>
+                </Button>
+              </>
+            )}
+
+            {/* Google 소셜 로그인 / 프로필 드롭다운 */}
+            <AuthHeaderActions
+              user={user}
+              isAuthLoading={isAuthLoading}
+              isAuthenticating={isAuthenticating}
+              linkCount={profile.links.length}
+              onSignIn={handleSignIn}
+              onSignOut={handleSignOut}
+              onPreview={() => setIsPreviewOpen(true)}
+              onCopyLink={handleCopyPageLink}
+            />
           </div>
         </header>
 
-        {/* Firestore 연결 오류 안내 배너 */}
-        {syncError && (
+        {/* 인증 및 Firestore 연결 오류 안내 배너 */}
+        {activeError && (
           <div
             role="alert"
             className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs leading-relaxed text-destructive"
           >
-            {syncError}
+            {activeError}
           </div>
         )}
 
-        {/* 메인 프로필 카드 */}
-        <ProfileCard profile={profile} />
+        {isAuthLoading ? (
+          <Card className="p-7 sm:p-8 bg-card shadow-card border border-black/[0.03]">
+            <div className="flex flex-col gap-4 animate-pulse">
+              <div className="flex items-center justify-between">
+                <div className="size-16 rounded-full bg-muted" />
+                <div className="h-6 w-28 rounded-full bg-muted" />
+              </div>
+              <div className="h-7 w-44 rounded-lg bg-muted" />
+              <div className="h-4 w-full rounded-md bg-muted/70" />
+              <div className="h-4 w-3/4 rounded-md bg-muted/70" />
+            </div>
+          </Card>
+        ) : !user ? (
+          <LoginRequiredCard
+            isAuthenticating={isAuthenticating}
+            onSignIn={handleSignIn}
+          />
+        ) : (
+          <>
+            {/* 메인 프로필 카드 */}
+            <ProfileCard profile={profile} />
 
         {/* 바로가기 링크 목록 섹션 */}
         <section aria-label="바로가기 링크 목록">
@@ -339,6 +423,8 @@ export default function Home() {
             </div>
           </Card>
         </section>
+          </>
+        )}
 
         {/* 푸터 */}
         <footer className="text-center py-4 text-xs text-muted-foreground select-none">
@@ -347,30 +433,32 @@ export default function Home() {
       </main>
 
       {/* TDS 시그니처: 화면 하단 고정 단일 강조 CTA (BottomCTA) */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 flex justify-center px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-gradient-to-t from-background via-background/90 to-transparent pointer-events-none pt-6">
-        <div className="w-full max-w-[440px] pointer-events-auto">
-          <a
-            href={`mailto:${profile.contactEmail}`}
-            className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-[17px] font-bold text-white shadow-[0_4px_12px_rgba(49,130,246,0.25)] hover:bg-primary/90 active:scale-[0.985] transition-all"
-          >
-            <span>이메일로 커피챗 제안하기</span>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="w-[18px] h-[18px] shrink-0"
+      {user && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 flex justify-center px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-gradient-to-t from-background via-background/90 to-transparent pointer-events-none pt-6">
+          <div className="w-full max-w-[440px] pointer-events-auto">
+            <a
+              href={`mailto:${profile.contactEmail}`}
+              className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-[17px] font-bold text-white shadow-[0_4px_12px_rgba(49,130,246,0.25)] hover:bg-primary/90 active:scale-[0.985] transition-all"
             >
-              <line x1="5" y1="12" x2="19" y2="12" />
-              <polyline points="12 5 19 12 12 19" />
-            </svg>
-          </a>
+              <span>이메일로 커피챗 제안하기</span>
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="w-[18px] h-[18px] shrink-0"
+              >
+                <line x1="5" y1="12" x2="19" y2="12" />
+                <polyline points="12 5 19 12 12 19" />
+              </svg>
+            </a>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

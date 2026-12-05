@@ -2,16 +2,29 @@
 
 import { useState } from "react";
 import { LinkItem } from "@/data/links";
+import { useAuth } from "@/hooks/use-auth";
 import { useProfile } from "@/hooks/use-profile";
 import { LinkItemRow } from "@/components/ui/link-item-row";
 import { ToastSimple } from "@/components/ui/toast-simple";
 import { AddLinkDialog } from "@/components/add-link-dialog";
 import { DeleteLinkDialog } from "@/components/delete-link-dialog";
+import { AuthHeaderActions } from "@/components/auth-header-actions";
+import { LoginRequiredCard } from "@/components/login-required-card";
+import { ProfilePreviewDialog } from "@/components/profile-preview-dialog";
+import { getDisplayNameFromEmail } from "@/lib/firestore-links";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 
 export default function LinksOnlyPage() {
+  const {
+    user,
+    isAuthLoading,
+    isAuthenticating,
+    authError,
+    signInWithGoogle,
+    signOutUser,
+  } = useAuth();
   const {
     profile,
     isLoaded,
@@ -24,10 +37,12 @@ export default function LinksOnlyPage() {
     addLink,
     updateLink,
     deleteLink,
-  } = useProfile();
+  } = useProfile(user);
   const isUpdating = isSaving || isRefreshing;
+  const activeError = authError || syncError;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [deleteTargetLink, setDeleteTargetLink] = useState<LinkItem | null>(null);
 
   const showToast = (message: string) => {
@@ -74,6 +89,31 @@ export default function LinksOnlyPage() {
     }
   };
 
+  const handleSignIn = async () => {
+    const signedInUser = await signInWithGoogle();
+    if (signedInUser) {
+      const displayName = getDisplayNameFromEmail(
+        signedInUser.email,
+        signedInUser.displayName
+      );
+      showToast(`${displayName}님으로 로그인했어요`);
+    }
+  };
+
+  const handleCopyPageLink = () => {
+    if (typeof window !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href);
+      showToast("내 페이지 링크를 복사했어요");
+    }
+  };
+
+  const handleSignOut = async () => {
+    const ok = await signOutUser();
+    if (ok) {
+      showToast("로그아웃했어요");
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background flex justify-center items-start px-4 pt-6 pb-20">
       {/* 피드백 토스트 */}
@@ -98,32 +138,67 @@ export default function LinksOnlyPage() {
         onConfirmDelete={handleConfirmDeleteLink}
       />
 
+      {/* 내 페이지 미리 보기 모달 */}
+      <ProfilePreviewDialog
+        open={isPreviewOpen}
+        onOpenChange={setIsPreviewOpen}
+        profile={profile}
+        onCopyAction={handleCopyAction}
+        onCopyPageLink={handleCopyPageLink}
+      />
+
       <main className="w-full max-w-[440px] flex flex-col gap-4">
         {/* 상단 헤더 */}
         <header className="flex h-[52px] items-center justify-between px-1">
           <div className="flex items-center gap-2 text-[17px] font-bold text-foreground">
             <span>🔗 바로가기 목록</span>
           </div>
-          <Link
-            href="/"
-            className="text-xs font-semibold text-primary hover:underline"
-          >
-            전체 프로필 보기
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/"
+              className="text-xs font-semibold text-primary hover:underline"
+            >
+              전체 프로필 보기
+            </Link>
+            <AuthHeaderActions
+              user={user}
+              isAuthLoading={isAuthLoading}
+              isAuthenticating={isAuthenticating}
+              linkCount={profile.links.length}
+              onSignIn={handleSignIn}
+              onSignOut={handleSignOut}
+              onPreview={() => setIsPreviewOpen(true)}
+              onCopyLink={handleCopyPageLink}
+            />
+          </div>
         </header>
 
-        {/* Firestore 연결 오류 안내 배너 */}
-        {syncError && (
+        {/* 인증 및 Firestore 연결 오류 안내 배너 */}
+        {activeError && (
           <div
             role="alert"
             className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs leading-relaxed text-destructive"
           >
-            {syncError}
+            {activeError}
           </div>
         )}
 
-        {/* 링크 목록 섹션 (shadcn/ui Card & LinkItemRow) */}
-        <section aria-label="링크 목록">
+        {isAuthLoading ? (
+          <Card className="p-6 bg-card shadow-card border border-black/[0.03]">
+            <div className="flex flex-col gap-3 animate-pulse">
+              <div className="h-5 w-32 rounded-md bg-muted" />
+              <div className="h-12 w-full rounded-xl bg-muted/70" />
+              <div className="h-12 w-full rounded-xl bg-muted/70" />
+            </div>
+          </Card>
+        ) : !user ? (
+          <LoginRequiredCard
+            isAuthenticating={isAuthenticating}
+            onSignIn={handleSignIn}
+          />
+        ) : (
+          /* 링크 목록 섹션 (shadcn/ui Card & LinkItemRow) */
+          <section aria-label="링크 목록">
           <Card className="p-0 overflow-hidden bg-card shadow-card border border-black/[0.03]">
             <div className="flex items-center justify-between px-5 pt-4 pb-2 border-b border-border/40">
               <div className="flex items-center gap-2">
@@ -244,6 +319,7 @@ export default function LinksOnlyPage() {
             </div>
           </Card>
         </section>
+        )}
 
         {/* 푸터 */}
         <footer className="text-center py-6 text-xs text-muted-foreground select-none">
