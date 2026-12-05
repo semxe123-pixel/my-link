@@ -1,13 +1,28 @@
 "use client";
 
 import * as React from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { LinkItem } from "@/data/links";
+import {
+  linkFormSchema,
+  type LinkFormValues,
+  ICON_OPTIONS,
+  normalizeLinkFormValues,
+} from "@/lib/link-form-schema";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export interface LinkItemRowProps {
   link: LinkItem;
   onCopyAction?: (link: LinkItem) => void;
-  onDelete?: (id: string) => void;
+  onEdit?: (
+    linkId: string,
+    updated: Omit<LinkItem, "id">
+  ) => Promise<boolean> | boolean | void;
+  onDelete?: (link: LinkItem) => void;
+  isUpdating?: boolean;
   isDeleting?: boolean;
   className?: string;
 }
@@ -76,13 +91,229 @@ export const renderLinkIcon = (icon: LinkItem["icon"]) => {
   }
 };
 
+function InlineEditForm({
+  link,
+  isUpdating,
+  onCancel,
+  onSave,
+}: {
+  link: LinkItem;
+  isUpdating: boolean;
+  onCancel: () => void;
+  onSave: (data: Omit<LinkItem, "id">) => Promise<boolean | void>;
+}) {
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    trigger,
+    formState: { errors, isSubmitting },
+  } = useForm<LinkFormValues>({
+    resolver: zodResolver(linkFormSchema),
+    defaultValues: {
+      icon: link.icon,
+      title: link.title,
+      subtitle: link.subtitle,
+      url: link.url,
+    },
+    mode: "all",
+    criteriaMode: "all",
+  });
+
+  const selectedIcon = watch("icon");
+  const titleValue = watch("title") || "";
+  const subtitleValue = watch("subtitle") || "";
+  const isBusy = isUpdating || isSubmitting;
+
+  const handleIconSelect = (iconType: LinkItem["icon"]) => {
+    setValue("icon", iconType, { shouldValidate: true });
+    trigger("url");
+  };
+
+  const onSubmit = async (data: LinkFormValues) => {
+    const result = await onSave(normalizeLinkFormValues(data));
+    if (result !== false) {
+      onCancel();
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit(onSubmit)}
+      noValidate
+      className="w-full px-5 py-4 bg-toss-grey-50/70 space-y-3"
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-bold text-primary">링크 인라인 수정</span>
+        <span className="text-[11px] text-muted-foreground">
+          저장 시 즉시 반영돼요
+        </span>
+      </div>
+
+      {/* 아이콘 선택 */}
+      <div className="grid grid-cols-3 gap-1.5">
+        {ICON_OPTIONS.map((opt) => {
+          const isSelected = selectedIcon === opt.type;
+          return (
+            <button
+              key={opt.type}
+              type="button"
+              disabled={isBusy}
+              onClick={() => handleIconSelect(opt.type)}
+              className={cn(
+                "flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-medium border transition-all active:scale-[0.98]",
+                isSelected
+                  ? "border-primary bg-secondary text-primary font-bold"
+                  : "border-border bg-white text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+              )}
+            >
+              <span className="scale-75 origin-left shrink-0">
+                {renderLinkIcon(opt.type)}
+              </span>
+              <span className="truncate">{opt.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 제목 */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between">
+          <label className="text-[11px] font-semibold text-foreground">
+            제목 <span className="text-destructive">*</span>
+          </label>
+          <span
+            className={cn(
+              "text-[10px]",
+              titleValue.length > 30
+                ? "text-destructive font-semibold"
+                : "text-muted-foreground"
+            )}
+          >
+            {titleValue.length}/30
+          </span>
+        </div>
+        <Input
+          placeholder="예: GitHub, 포트폴리오"
+          maxLength={35}
+          isError={!!errors.title}
+          disabled={isBusy}
+          className="h-10 rounded-xl bg-white text-sm"
+          {...register("title")}
+        />
+        {errors.title && (
+          <p className="text-[11px] font-medium text-destructive">
+            {errors.title.message}
+          </p>
+        )}
+      </div>
+
+      {/* 한 줄 설명 */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between">
+          <label className="text-[11px] font-semibold text-foreground">
+            한 줄 설명 (선택)
+          </label>
+          <span
+            className={cn(
+              "text-[10px]",
+              subtitleValue.length > 60
+                ? "text-destructive font-semibold"
+                : "text-muted-foreground"
+            )}
+          >
+            {subtitleValue.length}/60
+          </span>
+        </div>
+        <Input
+          placeholder="방문자에게 보여질 짧은 소개글"
+          maxLength={65}
+          isError={!!errors.subtitle}
+          disabled={isBusy}
+          className="h-10 rounded-xl bg-white text-sm"
+          {...register("subtitle")}
+        />
+        {errors.subtitle && (
+          <p className="text-[11px] font-medium text-destructive">
+            {errors.subtitle.message}
+          </p>
+        )}
+      </div>
+
+      {/* 연결 주소 */}
+      <div className="space-y-1">
+        <label className="text-[11px] font-semibold text-foreground">
+          {selectedIcon === "email" ? "이메일 주소" : "연결 주소 (URL)"}{" "}
+          <span className="text-destructive">*</span>
+        </label>
+        <Input
+          type={selectedIcon === "email" ? "email" : "text"}
+          placeholder={
+            selectedIcon === "email"
+              ? "contact@example.com"
+              : "https://github.com/username"
+          }
+          isError={!!errors.url}
+          disabled={isBusy}
+          className="h-10 rounded-xl bg-white text-sm"
+          {...register("url")}
+        />
+        {errors.url && (
+          <p className="text-[11px] font-medium text-destructive">
+            {errors.url.message}
+          </p>
+        )}
+      </div>
+
+      {/* 취소 / 저장 버튼 */}
+      <div className="flex items-center gap-2 pt-1">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isBusy}
+          onClick={onCancel}
+          className="h-10 flex-1 rounded-xl bg-white text-xs font-semibold border-border hover:bg-muted"
+        >
+          취소
+        </Button>
+        <Button
+          type="submit"
+          disabled={isBusy}
+          className="h-10 flex-1 rounded-xl bg-primary text-xs font-bold text-white hover:bg-primary/90 active:scale-[0.985]"
+        >
+          {isBusy ? "저장 중..." : "저장하기"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function LinkItemRow({
   link,
   onCopyAction,
+  onEdit,
   onDelete,
+  isUpdating = false,
   isDeleting = false,
   className,
 }: LinkItemRowProps) {
+  const [isEditing, setIsEditing] = React.useState(false);
+
+  if (isEditing && onEdit) {
+    return (
+      <InlineEditForm
+        link={link}
+        isUpdating={isUpdating}
+        onCancel={() => setIsEditing(false)}
+        onSave={async (updated) => {
+          const result = await onEdit(link.id, updated);
+          return result !== false;
+        }}
+      />
+    );
+  }
+
   const content = (
     <div className="flex items-center gap-3.5 min-w-0 flex-1">
       <div className="flex w-11 h-11 shrink-0 items-center justify-center rounded-[14px] bg-muted text-foreground transition-colors group-hover:bg-toss-grey-200">
@@ -100,7 +331,7 @@ export function LinkItemRow({
   );
 
   const baseClasses = cn(
-    "group relative flex w-full items-center justify-between px-5 py-3.5 transition-all duration-120",
+    "group relative flex flex-1 min-w-0 items-center justify-between pl-5 pr-2 py-3.5 transition-all duration-120",
     "hover:bg-toss-grey-50 active:scale-[0.985] active:bg-muted select-none",
     className
   );
@@ -119,21 +350,6 @@ export function LinkItemRow({
           className={cn(baseClasses, "cursor-pointer border-none bg-transparent")}
         >
           {content}
-          <div className="flex items-center text-toss-grey-400 group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0 ml-3">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="w-5 h-5"
-            >
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </div>
         </button>
       ) : (
         <a
@@ -143,72 +359,92 @@ export function LinkItemRow({
           className={baseClasses}
         >
           {content}
-          <div className="flex items-center text-toss-grey-400 group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0 ml-3">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="w-5 h-5"
-            >
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </div>
         </a>
       )}
 
-      {/* 선택적 삭제 버튼 (호버 또는 삭제 중 노출) */}
-      {onDelete && (
-        <button
-          type="button"
-          disabled={isDeleting}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onDelete(link.id);
-          }}
-          title={isDeleting ? "삭제 중" : "링크 삭제"}
-          className={cn(
-            "absolute right-12 z-10 items-center justify-center size-7 rounded-lg transition-all shadow-sm",
-            isDeleting
-              ? "flex bg-muted text-muted-foreground"
-              : "hidden group-hover/row:flex bg-red-50 text-destructive hover:bg-destructive hover:text-white"
-          )}
-        >
-          {isDeleting ? (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="animate-spin"
+      {/* 항상 표시되는 수정 / 삭제 액션 버튼 */}
+      {(onEdit || onDelete) && (
+        <div className="flex items-center gap-1 pr-3 shrink-0">
+          {onEdit && (
+            <button
+              type="button"
+              disabled={isDeleting || isUpdating}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsEditing(true);
+              }}
+              title="링크 수정"
+              aria-label={`${link.title} 수정`}
+              className="flex items-center justify-center size-8 rounded-xl bg-muted/80 text-muted-foreground hover:bg-secondary hover:text-primary active:scale-95 transition-all"
             >
-              <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-            </svg>
-          ) : (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                <path d="m15 5 4 4" />
+              </svg>
+            </button>
           )}
-        </button>
+
+          {onDelete && (
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onDelete(link);
+              }}
+              title={isDeleting ? "삭제 중" : "링크 삭제"}
+              aria-label={`${link.title} 삭제`}
+              className={cn(
+                "flex items-center justify-center size-8 rounded-xl transition-all active:scale-95",
+                isDeleting
+                  ? "bg-muted text-muted-foreground"
+                  : "bg-red-50 text-destructive hover:bg-destructive hover:text-white"
+              )}
+            >
+              {isDeleting ? (
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="animate-spin"
+                >
+                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                </svg>
+              ) : (
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 6h18" />
+                  <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                  <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                </svg>
+              )}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

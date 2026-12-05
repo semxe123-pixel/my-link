@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   Timestamp,
+  updateDoc,
   writeBatch,
   type FirestoreError,
   type QueryDocumentSnapshot,
@@ -156,6 +157,24 @@ export async function addLinkToFirestore(
     createdAt: serverTimestamp(),
   });
   return docRef.id;
+}
+
+/**
+ * users/anonymous/links/{linkId} 문서를 수정합니다.
+ */
+export async function updateLinkInFirestore(
+  linkId: string,
+  link: Omit<LinkItem, "id">,
+  userId: string = ANONYMOUS_USER_ID
+): Promise<void> {
+  await updateDoc(getLinkDocRef(linkId, userId), {
+    title: link.title,
+    subtitle: link.subtitle,
+    url: link.url,
+    icon: link.icon,
+    isCopyAction: Boolean(link.isCopyAction),
+    updatedAt: serverTimestamp(),
+  });
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   subscribeLinks,
   fetchLinksFromFirestore,
   addLinkToFirestore,
+  updateLinkInFirestore,
   deleteLinkFromFirestore,
   resetLinksInFirestore,
   formatFirestoreError,
@@ -21,6 +22,7 @@ export function useProfile() {
   const [isLoaded, setIsLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [updatingLinkId, setUpdatingLinkId] = useState<string | null>(null);
   const [deletingLinkId, setDeletingLinkId] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -86,6 +88,28 @@ export function useProfile() {
     []
   );
 
+  // 링크 수정 (Firestore: users/anonymous/links/{linkId})
+  const updateLink = useCallback(
+    async (linkId: string, updatedLink: Omit<LinkItem, "id">): Promise<boolean> => {
+      setIsSaving(true);
+      setUpdatingLinkId(linkId);
+      setSyncError(null);
+
+      try {
+        await updateLinkInFirestore(linkId, updatedLink);
+        return true;
+      } catch (e) {
+        console.error("Failed to update link in Firestore:", e);
+        setSyncError(formatFirestoreError(e));
+        return false;
+      } finally {
+        setUpdatingLinkId(null);
+        setIsSaving(false);
+      }
+    },
+    []
+  );
+
   // 링크 삭제 (Firestore: users/anonymous/links/{linkId})
   const deleteLink = useCallback(async (linkId: string): Promise<boolean> => {
     setIsSaving(true);
@@ -139,10 +163,12 @@ export function useProfile() {
     isLoaded,
     isSaving,
     isRefreshing,
+    updatingLinkId,
     deletingLinkId,
     syncError,
     refreshLinks,
     addLink,
+    updateLink,
     deleteLink,
     resetToDefault,
     updateProfile,

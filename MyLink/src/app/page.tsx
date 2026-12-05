@@ -7,6 +7,7 @@ import { ProfileCard } from "@/components/ui/profile-card";
 import { LinkItemRow } from "@/components/ui/link-item-row";
 import { ToastSimple } from "@/components/ui/toast-simple";
 import { AddLinkDialog } from "@/components/add-link-dialog";
+import { DeleteLinkDialog } from "@/components/delete-link-dialog";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
@@ -16,16 +17,19 @@ export default function Home() {
     isLoaded,
     isSaving,
     isRefreshing,
+    updatingLinkId,
     deletingLinkId,
     syncError,
     refreshLinks,
     addLink,
+    updateLink,
     deleteLink,
     resetToDefault,
   } = useProfile();
   const isUpdating = isSaving || isRefreshing;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [deleteTargetLink, setDeleteTargetLink] = useState<LinkItem | null>(null);
 
   const showToast = (message: string) => {
     setToastMessage(message);
@@ -62,9 +66,19 @@ export default function Home() {
     return ok;
   };
 
-  const handleDeleteLink = async (linkId: string) => {
+  const handleEditLink = async (
+    linkId: string,
+    updatedLink: Omit<LinkItem, "id">
+  ) => {
+    const ok = await updateLink(linkId, updatedLink);
+    showToast(ok ? "링크를 수정했어요" : "링크 수정에 실패했어요");
+    return ok;
+  };
+
+  const handleConfirmDeleteLink = async (linkId: string) => {
     const ok = await deleteLink(linkId);
     showToast(ok ? "링크를 삭제했어요" : "링크 삭제에 실패했어요");
+    return ok;
   };
 
   const handleReset = async () => {
@@ -91,6 +105,18 @@ export default function Home() {
         open={isAddDialogOpen}
         onOpenChange={setIsAddDialogOpen}
         onAddLink={handleAddLinkSubmit}
+      />
+
+      {/* 링크 삭제 확인 다이얼로그 모달 */}
+      <DeleteLinkDialog
+        link={deleteTargetLink}
+        isDeleting={Boolean(
+          deleteTargetLink && deletingLinkId === deleteTargetLink.id
+        )}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTargetLink(null);
+        }}
+        onConfirmDelete={handleConfirmDeleteLink}
       />
 
       <main className="w-full max-w-[440px] flex flex-col gap-4">
@@ -303,7 +329,9 @@ export default function Home() {
                     key={link.id}
                     link={link}
                     onCopyAction={handleCopyAction}
-                    onDelete={handleDeleteLink}
+                    onEdit={handleEditLink}
+                    onDelete={setDeleteTargetLink}
+                    isUpdating={updatingLinkId === link.id}
                     isDeleting={deletingLinkId === link.id}
                   />
                 ))
