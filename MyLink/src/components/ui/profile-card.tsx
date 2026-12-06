@@ -8,10 +8,11 @@ import { cn } from "@/lib/utils";
 
 export interface ProfileCardProps {
   profile: ProfileData;
+  onEdit?: () => void;
   className?: string;
 }
 
-export function ProfileCard({ profile, className }: ProfileCardProps) {
+export function ProfileCard({ profile, onEdit, className }: ProfileCardProps) {
   const [imgError, setImgError] = React.useState(false);
 
   React.useEffect(() => {
@@ -36,13 +37,39 @@ export function ProfileCard({ profile, className }: ProfileCardProps) {
               {profile.avatarText}
             </div>
           )}
-          <Badge
-            variant="default"
-            title={profile.badge}
-            className="text-xs px-3 py-1 bg-secondary text-primary font-bold max-w-[230px] truncate"
-          >
-            {profile.badge}
-          </Badge>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Badge
+              variant="default"
+              title={profile.badge}
+              className="text-xs px-3 py-1 bg-secondary text-primary font-bold max-w-[190px] truncate"
+            >
+              {profile.badge}
+            </Badge>
+            {onEdit && (
+              <button
+                type="button"
+                onClick={onEdit}
+                title="프로필 수정"
+                aria-label="프로필 수정"
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-muted/80 px-2.5 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground active:scale-95 transition-all shrink-0"
+              >
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                  <path d="m15 5 4 4" />
+                </svg>
+                <span>수정</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 인사말 & 소개 */}

@@ -11,7 +11,11 @@ import { DeleteLinkDialog } from "@/components/delete-link-dialog";
 import { AuthHeaderActions } from "@/components/auth-header-actions";
 import { LoginRequiredCard } from "@/components/login-required-card";
 import { ProfilePreviewDialog } from "@/components/profile-preview-dialog";
-import { getDisplayNameFromEmail } from "@/lib/firestore-links";
+import { EditProfileDialog } from "@/components/edit-profile-dialog";
+import {
+  getDisplayNameFromEmail,
+  incrementLinkClickInFirestore,
+} from "@/lib/firestore-links";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -27,13 +31,17 @@ export default function LinksOnlyPage() {
   } = useAuth();
   const {
     profile,
+    displayName,
     isLoaded,
     isSaving,
+    isSavingProfile,
     isRefreshing,
     updatingLinkId,
     deletingLinkId,
     syncError,
     refreshLinks,
+    checkDisplayName,
+    saveProfile,
     addLink,
     updateLink,
     deleteLink,
@@ -42,6 +50,7 @@ export default function LinksOnlyPage() {
   const activeError = authError || syncError;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [deleteTargetLink, setDeleteTargetLink] = useState<LinkItem | null>(null);
 
@@ -102,7 +111,10 @@ export default function LinksOnlyPage() {
 
   const handleCopyPageLink = () => {
     if (typeof window !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href);
+      const targetUrl = displayName
+        ? `${window.location.origin}/${encodeURIComponent(displayName)}`
+        : window.location.href;
+      navigator.clipboard.writeText(targetUrl);
       showToast("내 페이지 링크를 복사했어요");
     }
   };
@@ -147,6 +159,23 @@ export default function LinksOnlyPage() {
         onCopyPageLink={handleCopyPageLink}
       />
 
+      {/* 프로필 수정 다이얼로그 모달 */}
+      <EditProfileDialog
+        open={isEditProfileOpen}
+        onOpenChange={setIsEditProfileOpen}
+        profile={profile}
+        currentDisplayName={displayName}
+        isSaving={isSavingProfile}
+        onCheckDisplayName={checkDisplayName}
+        onSaveProfile={async (input) => {
+          const result = await saveProfile(input);
+          if (result.ok) {
+            showToast("프로필을 저장했어요");
+          }
+          return result;
+        }}
+      />
+
       <main className="w-full max-w-[440px] flex flex-col gap-4">
         {/* 상단 헤더 */}
         <header className="flex h-[52px] items-center justify-between px-1">
@@ -154,19 +183,29 @@ export default function LinksOnlyPage() {
             <span>🔗 바로가기 목록</span>
           </div>
           <div className="flex items-center gap-2">
+            {user && displayName && (
+              <Link
+                href={`/${encodeURIComponent(displayName)}`}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                내 페이지
+              </Link>
+            )}
             <Link
               href="/"
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline"
             >
-              전체 프로필 보기
+              전체 프로필
             </Link>
             <AuthHeaderActions
               user={user}
+              displayNameOverride={displayName}
               isAuthLoading={isAuthLoading}
               isAuthenticating={isAuthenticating}
               linkCount={profile.links.length}
               onSignIn={handleSignIn}
               onSignOut={handleSignOut}
+              onEditProfile={() => setIsEditProfileOpen(true)}
               onPreview={() => setIsPreviewOpen(true)}
               onCopyLink={handleCopyPageLink}
             />
@@ -309,6 +348,14 @@ export default function LinksOnlyPage() {
                     key={link.id}
                     link={link}
                     onCopyAction={handleCopyAction}
+                    onLinkClick={(clickedLink) => {
+                      if (user) {
+                        incrementLinkClickInFirestore(
+                          clickedLink.id,
+                          user.uid
+                        ).catch(() => {});
+                      }
+                    }}
                     onEdit={handleEditLink}
                     onDelete={setDeleteTargetLink}
                     isUpdating={updatingLinkId === link.id}

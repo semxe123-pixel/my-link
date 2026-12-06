@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { LinkItem } from "@/data/links";
 import { useAuth } from "@/hooks/use-auth";
 import { useProfile } from "@/hooks/use-profile";
@@ -12,7 +13,11 @@ import { DeleteLinkDialog } from "@/components/delete-link-dialog";
 import { AuthHeaderActions } from "@/components/auth-header-actions";
 import { LoginRequiredCard } from "@/components/login-required-card";
 import { ProfilePreviewDialog } from "@/components/profile-preview-dialog";
-import { getDisplayNameFromEmail } from "@/lib/firestore-links";
+import { EditProfileDialog } from "@/components/edit-profile-dialog";
+import {
+  getDisplayNameFromEmail,
+  incrementLinkClickInFirestore,
+} from "@/lib/firestore-links";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
@@ -27,13 +32,17 @@ export default function Home() {
   } = useAuth();
   const {
     profile,
+    displayName,
     isLoaded,
     isSaving,
+    isSavingProfile,
     isRefreshing,
     updatingLinkId,
     deletingLinkId,
     syncError,
     refreshLinks,
+    checkDisplayName,
+    saveProfile,
     addLink,
     updateLink,
     deleteLink,
@@ -43,6 +52,7 @@ export default function Home() {
   const activeError = authError || syncError;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [deleteTargetLink, setDeleteTargetLink] = useState<LinkItem | null>(null);
 
@@ -62,16 +72,24 @@ export default function Home() {
     }
   };
 
+  const getPersonalPageUrl = () => {
+    if (typeof window === "undefined") return "";
+    return displayName
+      ? `${window.location.origin}/${encodeURIComponent(displayName)}`
+      : window.location.href;
+  };
+
   const handleShare = () => {
+    const shareUrl = getPersonalPageUrl();
     if (typeof window !== "undefined" && navigator.share) {
       navigator.share({
-        title: `${profile.avatarText}의 프로필 | 마이링크`,
+        title: `${displayName || profile.avatarText}의 프로필 | 마이링크`,
         text: profile.bioText,
-        url: window.location.href,
+        url: shareUrl,
       }).catch(() => {});
     } else if (typeof window !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href);
-      showToast("프로필 링크를 복사했어요");
+      navigator.clipboard.writeText(shareUrl);
+      showToast("내 페이지 링크를 복사했어요");
     }
   };
 
@@ -123,7 +141,7 @@ export default function Home() {
 
   const handleCopyPageLink = () => {
     if (typeof window !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href);
+      navigator.clipboard.writeText(getPersonalPageUrl());
       showToast("내 페이지 링크를 복사했어요");
     }
   };
@@ -168,6 +186,23 @@ export default function Home() {
         onCopyPageLink={handleCopyPageLink}
       />
 
+      {/* 프로필 수정 다이얼로그 모달 */}
+      <EditProfileDialog
+        open={isEditProfileOpen}
+        onOpenChange={setIsEditProfileOpen}
+        profile={profile}
+        currentDisplayName={displayName}
+        isSaving={isSavingProfile}
+        onCheckDisplayName={checkDisplayName}
+        onSaveProfile={async (input) => {
+          const result = await saveProfile(input);
+          if (result.ok) {
+            showToast("프로필을 저장했어요");
+          }
+          return result;
+        }}
+      />
+
       <main className="w-full max-w-[440px] flex flex-col gap-4">
         {/* 상단 앱바 (TopBar) */}
         <header className="flex h-[52px] items-center justify-between px-1">
@@ -194,6 +229,17 @@ export default function Home() {
           <div className="flex items-center gap-1">
             {user && (
               <>
+                {/* 개인별 페이지 이동 */}
+                {displayName && (
+                  <Link
+                    href={`/${encodeURIComponent(displayName)}`}
+                    title={`/${displayName} 개인 페이지로 이동`}
+                    className="inline-flex h-9 items-center rounded-lg px-2 text-xs font-semibold text-primary hover:bg-secondary/70 transition-colors shrink-0"
+                  >
+                    내 페이지
+                  </Link>
+                )}
+
                 {/* 기본값 초기화 버튼 */}
                 <Button
                   type="button"
@@ -240,11 +286,13 @@ export default function Home() {
             {/* Google 소셜 로그인 / 프로필 드롭다운 */}
             <AuthHeaderActions
               user={user}
+              displayNameOverride={displayName}
               isAuthLoading={isAuthLoading}
               isAuthenticating={isAuthenticating}
               linkCount={profile.links.length}
               onSignIn={handleSignIn}
               onSignOut={handleSignOut}
+              onEditProfile={() => setIsEditProfileOpen(true)}
               onPreview={() => setIsPreviewOpen(true)}
               onCopyLink={handleCopyPageLink}
             />
@@ -281,7 +329,10 @@ export default function Home() {
         ) : (
           <>
             {/* 메인 프로필 카드 */}
-            <ProfileCard profile={profile} />
+            <ProfileCard
+              profile={profile}
+              onEdit={() => setIsEditProfileOpen(true)}
+            />
 
         {/* 바로가기 링크 목록 섹션 */}
         <section aria-label="바로가기 링크 목록">
@@ -413,6 +464,14 @@ export default function Home() {
                     key={link.id}
                     link={link}
                     onCopyAction={handleCopyAction}
+                    onLinkClick={(clickedLink) => {
+                      if (user) {
+                        incrementLinkClickInFirestore(
+                          clickedLink.id,
+                          user.uid
+                        ).catch(() => {});
+                      }
+                    }}
                     onEdit={handleEditLink}
                     onDelete={setDeleteTargetLink}
                     isUpdating={updatingLinkId === link.id}

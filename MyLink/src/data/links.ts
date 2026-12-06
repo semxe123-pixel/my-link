@@ -5,6 +5,7 @@ export interface LinkItem {
   url: string;
   icon: "github" | "blog" | "portfolio" | "linkedin" | "email" | "link";
   isCopyAction?: boolean;
+  clicks?: number;
   updated_at?: string;
 }
 

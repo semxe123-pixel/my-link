@@ -2,34 +2,42 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import type { User } from "firebase/auth";
-import { DEFAULT_PROFILE, ProfileData, LinkItem } from "@/data/links";
+import { DEFAULT_PROFILE, ProfileData, LinkItem, Skill } from "@/data/links";
 import {
   subscribeLinks,
+  subscribeUserProfile,
   fetchLinksFromFirestore,
   addLinkToFirestore,
   updateLinkInFirestore,
   deleteLinkFromFirestore,
   resetLinksInFirestore,
   syncUserProfileToFirestore,
+  saveUserProfileToFirestore,
+  checkDisplayNameAvailable,
   getDisplayNameFromEmail,
   formatFirestoreError,
+  type StoredUserProfile,
 } from "@/lib/firestore-links";
 
 export function useProfile(user: User | null) {
   const userId = user?.uid ?? null;
   const [links, setLinks] = useState<LinkItem[]>([]);
+  const [storedProfile, setStoredProfile] = useState<StoredUserProfile | null>(
+    null
+  );
   const [isLoaded, setIsLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [updatingLinkId, setUpdatingLinkId] = useState<string | null>(null);
   const [deletingLinkId, setDeletingLinkId] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [customPatch, setCustomPatch] = useState<Partial<ProfileData>>({});
 
-  // 로그인한 유저(user.uid)의 users/{user.uid}/links 컬렉션 실시간 구독
+  // 로그인한 유저(user.uid)의 프로필 및 링크 컬렉션 실시간 구독
   useEffect(() => {
     if (!userId) {
       setLinks([]);
+      setStoredProfile(null);
       setSyncError(null);
       setIsLoaded(true);
       return;
@@ -42,7 +50,14 @@ export function useProfile(user: User | null) {
       photoURL: user?.photoURL,
     }).catch(() => {});
 
-    const unsubscribe = subscribeLinks(
+    const unsubscribeUserProfile = subscribeUserProfile(
+      userId,
+      (nextStoredProfile) => {
+        setStoredProfile(nextStoredProfile);
+      }
+    );
+
+    const unsubscribeLinks = subscribeLinks(
       (nextLinks) => {
         setLinks(nextLinks);
         setSyncError(null);
@@ -55,32 +70,96 @@ export function useProfile(user: User | null) {
       userId
     );
 
-    return () => unsubscribe();
-  }, [userId]);
+    return () => {
+      unsubscribeUserProfile();
+      unsubscribeLinks();
+    };
+  }, [userId, user?.email, user?.photoURL]);
 
-  // 로그인한 유저 정보를 반영한 프로필 객체 구성 (디스플레이네임은 이메일 앞부분 사용)
+  const currentDisplayName = useMemo(() => {
+    if (!user) return "";
+    const storedName = storedProfile?.displayName?.trim();
+    if (storedName) return storedName;
+    return getDisplayNameFromEmail(user.email, user.displayName);
+  }, [user, storedProfile?.displayName]);
+
+  // 로그인한 유저 정보를 반영한 프로필 객체 구성
   const profile: ProfileData = useMemo(() => {
     const email = user?.email?.trim();
-    const displayName = user
-      ? getDisplayNameFromEmail(email, user.displayName)
-      : "";
-    const avatarText = displayName
-      ? displayName.charAt(0).toUpperCase()
+    const avatarText = currentDisplayName
+      ? currentDisplayName.charAt(0).toUpperCase()
       : DEFAULT_PROFILE.avatarText;
 
     return {
       ...DEFAULT_PROFILE,
       avatarText,
       avatarUrl: user?.photoURL ?? undefined,
-      badge: email || DEFAULT_PROFILE.badge,
-      greetingTitle: displayName
-        ? `안녕하세요,\n${displayName}님이에요`
+      badge: storedProfile?.badge?.trim() || email || DEFAULT_PROFILE.badge,
+      greetingTitle: currentDisplayName
+        ? `안녕하세요,\n${currentDisplayName}님이에요`
         : DEFAULT_PROFILE.greetingTitle,
+      bioText: storedProfile?.bioText?.trim() || DEFAULT_PROFILE.bioText,
       contactEmail: email || DEFAULT_PROFILE.contactEmail,
-      ...customPatch,
+      skills:
+        storedProfile?.skills && storedProfile.skills.length > 0
+          ? storedProfile.skills
+          : DEFAULT_PROFILE.skills,
       links,
     };
-  }, [user, customPatch, links]);
+  }, [user, currentDisplayName, storedProfile, links]);
+
+  // 디스플레이네임 중복 확인
+  const checkDisplayName = useCallback(
+    async (
+      displayName: string
+    ): Promise<{ available: boolean; message: string }> => {
+      if (!userId) {
+        return { available: false, message: "로그인 후 확인할 수 있어요." };
+      }
+      try {
+        return await checkDisplayNameAvailable(displayName, userId);
+      } catch (e) {
+        console.error("Failed to check displayName:", e);
+        return {
+          available: false,
+          message: formatFirestoreError(e),
+        };
+      }
+    },
+    [userId]
+  );
+
+  // 프로필 정보 저장 (Firestore: users/{user.uid})
+  const saveProfile = useCallback(
+    async (input: {
+      displayName: string;
+      badge: string;
+      bioText: string;
+      skills: Skill[];
+    }): Promise<{ ok: boolean; error?: string }> => {
+      if (!userId) {
+        return { ok: false, error: "로그인 후 프로필을 수정할 수 있어요." };
+      }
+
+      setIsSavingProfile(true);
+      setSyncError(null);
+
+      try {
+        await saveUserProfileToFirestore(userId, input);
+        return { ok: true };
+      } catch (e) {
+        console.error("Failed to save profile to Firestore:", e);
+        const message =
+          e instanceof Error && !("code" in e)
+            ? e.message
+            : formatFirestoreError(e);
+        return { ok: false, error: message };
+      } finally {
+        setIsSavingProfile(false);
+      }
+    },
+    [userId]
+  );
 
   // 수동 새로고침 (createdAt 최신순 재조회)
   const refreshLinks = useCallback(async (): Promise<boolean> => {
@@ -203,31 +282,22 @@ export function useProfile(user: User | null) {
     }
   }, [userId]);
 
-  // 프로필 정보 업데이트
-  const updateProfile = useCallback(
-    async (patch: Partial<ProfileData>): Promise<boolean> => {
-      setCustomPatch((prev) => ({
-        ...prev,
-        ...patch,
-      }));
-      return true;
-    },
-    []
-  );
-
   return {
     profile,
+    displayName: currentDisplayName,
     isLoaded,
     isSaving,
+    isSavingProfile,
     isRefreshing,
     updatingLinkId,
     deletingLinkId,
     syncError,
     refreshLinks,
+    checkDisplayName,
+    saveProfile,
     addLink,
     updateLink,
     deleteLink,
     resetToDefault,
-    updateProfile,
   };
 }

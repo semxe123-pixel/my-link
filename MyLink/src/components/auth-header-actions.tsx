@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import type { User } from "firebase/auth";
 import { Button } from "@/components/ui/button";
 import { getDisplayNameFromEmail } from "@/lib/firestore-links";
@@ -37,22 +38,26 @@ export function GoogleLogoIcon({ size = 15 }: { size?: number }) {
 
 interface AuthHeaderActionsProps {
   user: User | null;
+  displayNameOverride?: string;
   isAuthLoading: boolean;
   isAuthenticating: boolean;
   linkCount?: number;
   onSignIn: () => void;
   onSignOut: () => void;
+  onEditProfile?: () => void;
   onPreview?: () => void;
   onCopyLink?: () => void;
 }
 
 export function AuthHeaderActions({
   user,
+  displayNameOverride,
   isAuthLoading,
   isAuthenticating,
   linkCount = 0,
   onSignIn,
   onSignOut,
+  onEditProfile,
   onPreview,
   onCopyLink,
 }: AuthHeaderActionsProps) {
@@ -136,8 +141,11 @@ export function AuthHeaderActions({
     );
   }
 
-  const displayName = getDisplayNameFromEmail(user.email, user.displayName);
+  const displayName =
+    displayNameOverride?.trim() ||
+    getDisplayNameFromEmail(user.email, user.displayName);
   const initial = displayName.charAt(0).toUpperCase();
+  const personalPageHref = `/${encodeURIComponent(displayName)}`;
 
   return (
     <div ref={containerRef} className="relative">
@@ -231,6 +239,86 @@ export function AuthHeaderActions({
 
           {/* 메뉴 항목 */}
           <div className="flex flex-col gap-0.5">
+            <Link
+              href={personalPageHref}
+              role="menuitem"
+              onClick={() => setIsOpen(false)}
+              className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="text-muted-foreground shrink-0"
+                >
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+                <span>개인 페이지 이동</span>
+              </span>
+              <span className="text-[11px] font-normal text-muted-foreground truncate max-w-[80px] ml-2">
+                /{displayName}
+              </span>
+            </Link>
+
+            <Link
+              href="/stats"
+              role="menuitem"
+              onClick={() => setIsOpen(false)}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="text-muted-foreground shrink-0"
+              >
+                <path d="M3 3v18h18" />
+                <path d="m19 9-5 5-4-4-3 3" />
+              </svg>
+              <span>링크 통계</span>
+            </Link>
+
+            {onEditProfile && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setIsOpen(false);
+                  onEditProfile();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="text-muted-foreground shrink-0"
+                >
+                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                  <path d="m15 5 4 4" />
+                </svg>
+                <span>프로필 수정</span>
+              </button>
+            )}
+
             {onPreview && (
               <button
                 type="button"

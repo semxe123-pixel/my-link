@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 export interface LinkItemRowProps {
   link: LinkItem;
   onCopyAction?: (link: LinkItem) => void;
+  onLinkClick?: (link: LinkItem) => void;
   onEdit?: (
     linkId: string,
     updated: Omit<LinkItem, "id">
@@ -311,6 +312,7 @@ function InlineEditForm({
 export function LinkItemRow({
   link,
   onCopyAction,
+  onLinkClick,
   onEdit,
   onDelete,
   isUpdating = false,
@@ -365,7 +367,10 @@ export function LinkItemRow({
       {link.isCopyAction ? (
         <button
           type="button"
-          onClick={() => onCopyAction?.(link)}
+          onClick={() => {
+            onLinkClick?.(link);
+            onCopyAction?.(link);
+          }}
           className={cn(baseClasses, "cursor-pointer border-none bg-transparent")}
         >
           {content}
@@ -375,6 +380,7 @@ export function LinkItemRow({
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={() => onLinkClick?.(link)}
           className={baseClasses}
         >
           {content}

@@ -3,7 +3,10 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
+  increment,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -11,13 +14,14 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
   type FirestoreError,
   type QueryDocumentSnapshot,
   type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { DEFAULT_LINKS, type LinkItem } from "@/data/links";
+import { DEFAULT_LINKS, type LinkItem, type Skill } from "@/data/links";
 
 export const ANONYMOUS_USER_ID = "anonymous";
 export const getLinksCollectionPath = (userId: string) => `users/${userId}/links`;
@@ -120,6 +124,7 @@ function mapSnapshotDocsToLinks(docs: QueryDocumentSnapshot[]): LinkItem[] {
         url: typeof data.url === "string" ? data.url : "",
         icon: normalizeIcon(data.icon),
         isCopyAction: Boolean(data.isCopyAction),
+        clicks: typeof data.clicks === "number" ? data.clicks : 0,
         ...(updatedAtIso ? { updated_at: updatedAtIso } : {}),
       } satisfies LinkItem,
     };
@@ -151,26 +156,189 @@ export function formatFirestoreError(error: unknown): string {
   }
 }
 
+export interface StoredUserProfile {
+  displayName?: string;
+  email?: string;
+  photoURL?: string;
+  badge?: string;
+  bioText?: string;
+  skills?: Skill[];
+}
+
 /**
- * users/{user.uid} 문서에 이메일 앞부분 기반 displayName 등 기본 유저 정보를 저장합니다.
+ * users/{user.uid} 문서가 없거나 displayName이 비어 있을 때만 이메일 앞부분으로 초기화합니다.
+ * 이미 사용자가 수정한 displayName이 있으면 덮어쓰지 않고 보존합니다.
  */
 export async function syncUserProfileToFirestore(params: {
   uid: string;
   email?: string | null;
   photoURL?: string | null;
 }): Promise<string> {
-  const displayName = getDisplayNameFromEmail(params.email);
+  const userRef = getUserDocRef(params.uid);
+  const existingSnap = await getDoc(userRef);
+  const existingData = existingSnap.exists() ? existingSnap.data() : null;
+
+  const existingDisplayName =
+    typeof existingData?.displayName === "string"
+      ? existingData.displayName.trim()
+      : "";
+  const displayName =
+    existingDisplayName || getDisplayNameFromEmail(params.email);
+
+  const payload: Record<string, unknown> = {
+    email: params.email ?? "",
+    photoURL: params.photoURL ?? "",
+    updated_at: serverTimestamp(),
+  };
+
+  if (!existingDisplayName) {
+    payload.displayName = displayName;
+  }
+
+  await setDoc(userRef, payload, { merge: true });
+  return displayName;
+}
+
+/**
+ * users/{user.uid} 문서를 실시간으로 구독해 커스텀 프로필 정보를 불러옵니다.
+ */
+export function subscribeUserProfile(
+  userId: string,
+  onData: (profile: StoredUserProfile | null) => void,
+  onError?: (message: string, rawError: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    getUserDocRef(userId),
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snapshot.data();
+      onData({
+        displayName:
+          typeof data.displayName === "string" ? data.displayName : undefined,
+        email: typeof data.email === "string" ? data.email : undefined,
+        photoURL: typeof data.photoURL === "string" ? data.photoURL : undefined,
+        badge: typeof data.badge === "string" ? data.badge : undefined,
+        bioText: typeof data.bioText === "string" ? data.bioText : undefined,
+        skills: Array.isArray(data.skills)
+          ? (data.skills as Skill[])
+          : undefined,
+      });
+    },
+    (error) => {
+      console.error("Firestore user profile subscription error:", error);
+      onError?.(formatFirestoreError(error), error);
+    }
+  );
+}
+
+/**
+ * users 컬렉션에서 displayName 중복 여부를 확인합니다.
+ */
+export async function checkDisplayNameAvailable(
+  displayName: string,
+  currentUserId: string
+): Promise<{ available: boolean; message: string }> {
+  const trimmed = displayName.trim();
+  if (!trimmed) {
+    return { available: false, message: "디스플레이네임을 입력해 주세요." };
+  }
+
+  const usersRef = collection(db, "users");
+  const q = query(usersRef, where("displayName", "==", trimmed));
+  const snapshot = await getDocs(q);
+
+  const isTakenByOther = snapshot.docs.some(
+    (docSnap) => docSnap.id !== currentUserId
+  );
+
+  if (isTakenByOther) {
+    return {
+      available: false,
+      message: "이미 다른 사용자가 사용 중인 디스플레이네임이에요.",
+    };
+  }
+
+  return {
+    available: true,
+    message: "사용 가능한 디스플레이네임이에요.",
+  };
+}
+
+/**
+ * users/{user.uid} 문서에 수정된 프로필 정보를 저장합니다.
+ */
+export async function saveUserProfileToFirestore(
+  userId: string,
+  profile: {
+    displayName: string;
+    badge: string;
+    bioText: string;
+    skills: Skill[];
+  }
+): Promise<void> {
+  const trimmedDisplayName = profile.displayName.trim();
+  const availability = await checkDisplayNameAvailable(
+    trimmedDisplayName,
+    userId
+  );
+
+  if (!availability.available) {
+    throw new Error(availability.message);
+  }
+
   await setDoc(
-    getUserDocRef(params.uid),
+    getUserDocRef(userId),
     {
-      displayName,
-      email: params.email ?? "",
-      photoURL: params.photoURL ?? "",
+      displayName: trimmedDisplayName,
+      badge: profile.badge.trim(),
+      bioText: profile.bioText.trim(),
+      skills: profile.skills.map((skill) => ({
+        name: skill.name.trim(),
+        brand: Boolean(skill.brand),
+      })),
       updated_at: serverTimestamp(),
     },
     { merge: true }
   );
-  return displayName;
+}
+
+/**
+ * displayName으로 users 컬렉션에서 유저를 검색합니다.
+ */
+export async function findUserByDisplayName(
+  displayName: string
+): Promise<{ uid: string; profile: StoredUserProfile } | null> {
+  const trimmed = displayName.trim();
+  if (!trimmed) return null;
+
+  const usersRef = collection(db, "users");
+  const q = query(usersRef, where("displayName", "==", trimmed), limit(1));
+  const snapshot = await getDocs(q);
+
+  if (snapshot.empty) {
+    return null;
+  }
+
+  const docSnap = snapshot.docs[0];
+  const data = docSnap.data();
+
+  return {
+    uid: docSnap.id,
+    profile: {
+      displayName:
+        typeof data.displayName === "string" ? data.displayName : trimmed,
+      email: typeof data.email === "string" ? data.email : undefined,
+      photoURL: typeof data.photoURL === "string" ? data.photoURL : undefined,
+      badge: typeof data.badge === "string" ? data.badge : undefined,
+      bioText: typeof data.bioText === "string" ? data.bioText : undefined,
+      skills: Array.isArray(data.skills)
+        ? (data.skills as Skill[])
+        : undefined,
+    },
+  };
 }
 
 /**
@@ -217,9 +385,22 @@ export async function addLinkToFirestore(
     url: link.url,
     icon: link.icon,
     isCopyAction: Boolean(link.isCopyAction),
+    clicks: 0,
     createdAt: serverTimestamp(),
   });
   return docRef.id;
+}
+
+/**
+ * users/{userId}/links/{linkId} 문서의 클릭수를 1 증가시킵니다.
+ */
+export async function incrementLinkClickInFirestore(
+  linkId: string,
+  userId: string = ANONYMOUS_USER_ID
+): Promise<void> {
+  await updateDoc(getLinkDocRef(linkId, userId), {
+    clicks: increment(1),
+  });
 }
 
 /**
