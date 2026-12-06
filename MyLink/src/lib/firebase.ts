@@ -14,13 +14,19 @@ const firebaseConfig = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
 
-// Next.js SSR / HMR 환경에서의 중복 초기화 방지
-const app: FirebaseApp =
-  getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+const hasValidConfig = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 
-const db: Firestore = getFirestore(app);
-const auth: Auth = getAuth(app);
-const storage: FirebaseStorage = getStorage(app);
+// Next.js SSR / 빌드 타임 prerender 시 환경 변수 미주입으로 인한 auth/invalid-api-key 방지
+const app: FirebaseApp | null =
+  getApps().length > 0
+    ? getApp()
+    : hasValidConfig
+      ? initializeApp(firebaseConfig)
+      : null;
+
+const db: Firestore = (app ? getFirestore(app) : null) as Firestore;
+const auth: Auth = (app ? getAuth(app) : null) as Auth;
+const storage: FirebaseStorage = (app ? getStorage(app) : null) as FirebaseStorage;
 
 let analyticsPromise: Promise<Analytics | null> | null = null;
 
@@ -28,7 +34,7 @@ let analyticsPromise: Promise<Analytics | null> | null = null;
  * 브라우저 환경 및 Analytics 지원 여부를 확인한 뒤 안전하게 Analytics 인스턴스를 반환합니다.
  */
 export function getFirebaseAnalytics(): Promise<Analytics | null> {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || !app) {
     return Promise.resolve(null);
   }
 
