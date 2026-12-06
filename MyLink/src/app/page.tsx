@@ -206,7 +206,10 @@ export default function Home() {
       <main className="w-full max-w-[440px] flex flex-col gap-4">
         {/* 상단 앱바 (TopBar) */}
         <header className="flex h-[52px] items-center justify-between px-1">
-          <div className="flex items-center gap-2 text-[17px] font-bold text-foreground">
+          <Link
+            href="/"
+            className="flex items-center gap-2 text-[17px] font-bold text-foreground hover:opacity-80 transition-opacity"
+          >
             <svg
               width="24"
               height="24"
@@ -224,7 +227,7 @@ export default function Home() {
               <path d="M16 3.13a4 4 0 0 1 0 7.75" />
             </svg>
             <span>프로필</span>
-          </div>
+          </Link>
 
           <div className="flex items-center gap-1">
             {user && (

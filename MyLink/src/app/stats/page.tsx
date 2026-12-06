@@ -15,6 +15,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { cn } from "@/lib/utils";
 
 const chartConfig = {
   clicks: {
@@ -56,13 +57,21 @@ export default function StatsPage() {
   );
 
   const topLink = sortedLinks[0];
+  const averageClicks =
+    profile.links.length > 0
+      ? (totalClicks / profile.links.length).toFixed(1)
+      : "0";
+  const topLinkShare =
+    topLink && totalClicks > 0
+      ? Math.round(((topLink.clicks ?? 0) / totalClicks) * 100)
+      : 0;
 
   const chartData = useMemo(
     () =>
       sortedLinks.map((link) => ({
         name: link.title,
         shortName:
-          link.title.length > 8 ? `${link.title.slice(0, 8)}…` : link.title,
+          link.title.length > 7 ? `${link.title.slice(0, 7)}…` : link.title,
         clicks: link.clicks ?? 0,
       })),
     [sortedLinks]
@@ -89,7 +98,7 @@ export default function StatsPage() {
             <div className="space-y-3 animate-pulse">
               <div className="h-4 w-24 rounded bg-muted" />
               <div className="h-9 w-32 rounded-lg bg-muted" />
-              <div className="h-40 w-full rounded-2xl bg-muted/70" />
+              <div className="h-44 w-full rounded-2xl bg-muted/70" />
             </div>
           </Card>
         </main>
@@ -102,33 +111,32 @@ export default function StatsPage() {
       <main className="w-full max-w-[440px] flex flex-col gap-4">
         {/* 상단 헤더 */}
         <header className="flex h-[52px] items-center justify-between px-1">
-          <div className="flex items-center gap-2">
-            <Link
-              href="/"
-              className="flex items-center gap-1.5 text-[17px] font-bold text-foreground hover:opacity-80 transition-opacity"
-            >
+          <Link
+            href="/"
+            className="flex items-center gap-2 text-[17px] font-bold text-foreground hover:opacity-80 transition-opacity"
+          >
+            <span className="flex size-8 items-center justify-center rounded-xl bg-secondary text-primary">
               <svg
-                width="20"
-                height="20"
+                width="17"
+                height="17"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="text-primary shrink-0"
               >
                 <path d="M3 3v18h18" />
                 <path d="m19 9-5 5-4-4-3 3" />
               </svg>
-              <span>링크 통계</span>
-            </Link>
-          </div>
+            </span>
+            <span>링크 통계</span>
+          </Link>
 
           <div className="flex items-center gap-1.5">
             <Link
               href="/"
-              className="inline-flex h-9 items-center rounded-lg px-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              className="inline-flex h-9 items-center rounded-lg px-2.5 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
             >
               마이페이지
             </Link>
@@ -154,78 +162,120 @@ export default function StatsPage() {
           </div>
         )}
 
-        {/* 요약 지표 카드 */}
-        <div className="grid grid-cols-2 gap-3">
-          <Card className="p-5 bg-card shadow-card border border-black/[0.03]">
-            <CardContent className="p-0 flex flex-col gap-1">
-              <span className="text-xs font-semibold text-muted-foreground">
-                총 클릭수
-              </span>
-              {!isLoaded ? (
-                <div className="h-8 w-16 rounded-md bg-muted animate-pulse mt-1" />
-              ) : (
-                <div className="flex items-baseline gap-1 mt-0.5">
-                  <span className="text-[28px] font-bold tracking-tight text-primary tabular-nums">
-                    {totalClicks.toLocaleString()}
-                  </span>
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    회
-                  </span>
+        {/* 히어로 총 클릭수 카드 */}
+        <Card className="p-6 bg-gradient-to-br from-toss-blue-50/90 via-white to-white shadow-card border border-primary/10">
+          <CardContent className="p-0 flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-white/90 border border-primary/15 px-2.5 py-1 text-[11px] font-bold text-primary mb-2.5 shadow-2xs">
+                  <span className="size-1.5 rounded-full bg-primary animate-pulse" />
+                  <span>실시간 누적 리포트</span>
                 </div>
-              )}
-              <span className="text-[11px] text-muted-foreground mt-1">
-                모든 링크 합산
-              </span>
-            </CardContent>
-          </Card>
+                <p className="text-xs font-semibold text-toss-grey-600">
+                  {displayName || "내"} 페이지 총 클릭수
+                </p>
+                {!isLoaded ? (
+                  <div className="h-10 w-28 rounded-xl bg-muted animate-pulse mt-1" />
+                ) : (
+                  <div className="flex items-baseline gap-1.5 mt-1">
+                    <span className="text-[36px] leading-none font-extrabold tracking-tight text-foreground tabular-nums">
+                      {totalClicks.toLocaleString()}
+                    </span>
+                    <span className="text-sm font-bold text-primary">회</span>
+                  </div>
+                )}
+              </div>
 
-          <Card className="p-5 bg-card shadow-card border border-black/[0.03]">
-            <CardContent className="p-0 flex flex-col gap-1">
-              <span className="text-xs font-semibold text-muted-foreground">
-                인기 링크
-              </span>
-              {!isLoaded ? (
-                <div className="h-8 w-24 rounded-md bg-muted animate-pulse mt-1" />
-              ) : topLink ? (
-                <>
-                  <span className="text-[16px] font-bold tracking-tight text-foreground truncate mt-1.5">
-                    {topLink.title}
-                  </span>
-                  <span className="text-[11px] font-semibold text-primary mt-1">
-                    {(topLink.clicks ?? 0).toLocaleString()}회 클릭 (총{" "}
-                    {profile.links.length}개 링크)
-                  </span>
-                </>
-              ) : (
-                <span className="text-sm font-medium text-muted-foreground mt-2">
-                  데이터 없음
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary text-white shadow-[0_6px_16px_rgba(49,130,246,0.28)]">
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 20V10" />
+                  <path d="M18 20V4" />
+                  <path d="M6 20v-4" />
+                </svg>
+              </div>
+            </div>
+
+            {/* 서브 KPI 3열 */}
+            <div className="grid grid-cols-3 gap-2 pt-3 border-t border-primary/10">
+              <div className="rounded-xl bg-white/80 px-3 py-2.5 border border-black/[0.03]">
+                <span className="block text-[10px] font-medium text-muted-foreground">
+                  등록 링크
                 </span>
-              )}
+                <span className="mt-0.5 block text-sm font-bold text-foreground tabular-nums">
+                  {profile.links.length}개
+                </span>
+              </div>
+              <div className="rounded-xl bg-white/80 px-3 py-2.5 border border-black/[0.03]">
+                <span className="block text-[10px] font-medium text-muted-foreground">
+                  링크당 평균
+                </span>
+                <span className="mt-0.5 block text-sm font-bold text-foreground tabular-nums">
+                  {averageClicks}회
+                </span>
+              </div>
+              <div className="rounded-xl bg-white/80 px-3 py-2.5 border border-black/[0.03]">
+                <span className="block text-[10px] font-medium text-muted-foreground">
+                  1위 점유율
+                </span>
+                <span className="mt-0.5 block text-sm font-bold text-primary tabular-nums">
+                  {topLinkShare}%
+                </span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* 인기 링크 하이라이트 카드 */}
+        {isLoaded && topLink && (
+          <Card className="px-5 py-4 bg-card shadow-card border border-black/[0.03]">
+            <CardContent className="p-0 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-secondary text-primary">
+                  {renderLinkIcon(topLink.icon)}
+                </div>
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary">
+                    <span>가장 인기 있는 링크</span>
+                  </span>
+                  <p className="text-sm font-bold text-foreground truncate">
+                    {topLink.title}
+                  </p>
+                </div>
+              </div>
+              <div className="shrink-0 rounded-full bg-secondary px-3 py-1.5 text-xs font-bold text-primary tabular-nums">
+                {(topLink.clicks ?? 0).toLocaleString()}회
+              </div>
             </CardContent>
           </Card>
-        </div>
+        )}
 
         {/* shadcn Chart 컴포넌트 기반 링크별 클릭수 차트 */}
-        <Card className="p-5 bg-card shadow-card border border-black/[0.03]">
+        <Card className="p-6 bg-card shadow-card border border-black/[0.03]">
           <CardContent className="p-0 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
-                <h1 className="text-[15px] font-bold text-foreground">
-                  링크별 클릭수
+                <h1 className="text-[16px] font-bold text-foreground">
+                  링크별 클릭 분포
                 </h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  각 바로가기 링크의 누적 클릭 현황이에요.
+                  막대에 마우스를 올리면 정확한 클릭수를 볼 수 있어요.
                 </p>
               </div>
-              <span className="rounded-full bg-secondary px-2.5 py-1 text-[11px] font-bold text-primary">
-                실시간
-              </span>
             </div>
 
             {!isLoaded ? (
-              <div className="h-[220px] w-full rounded-2xl bg-muted/60 animate-pulse" />
+              <div className="h-[230px] w-full rounded-2xl bg-muted/60 animate-pulse" />
             ) : chartData.length === 0 ? (
-              <div className="h-[180px] flex flex-col items-center justify-center rounded-2xl bg-toss-grey-50 text-center px-4">
+              <div className="h-[190px] flex flex-col items-center justify-center rounded-2xl bg-toss-grey-50 text-center px-4">
                 <p className="text-sm font-semibold text-muted-foreground">
                   아직 등록된 링크가 없어요.
                 </p>
@@ -237,12 +287,32 @@ export default function StatsPage() {
                 </Link>
               </div>
             ) : (
-              <ChartContainer config={chartConfig} className="h-[220px] w-full">
+              <ChartContainer config={chartConfig} className="h-[230px] w-full">
                 <BarChart
                   data={chartData}
-                  margin={{ top: 8, right: 8, left: -20, bottom: 4 }}
+                  margin={{ top: 10, right: 8, left: -22, bottom: 4 }}
                 >
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <defs>
+                    <linearGradient
+                      id="clicksBarGradient"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop offset="0%" stopColor="#3182f6" stopOpacity={1} />
+                      <stop
+                        offset="100%"
+                        stopColor="#6ea8fe"
+                        stopOpacity={0.75}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    vertical={false}
+                    strokeDasharray="3 3"
+                    stroke="#e5e8eb"
+                  />
                   <XAxis
                     dataKey="shortName"
                     tickLine={false}
@@ -257,7 +327,7 @@ export default function StatsPage() {
                     fontSize={11}
                   />
                   <ChartTooltip
-                    cursor={{ fill: "rgba(49, 130, 246, 0.08)" }}
+                    cursor={{ fill: "rgba(49, 130, 246, 0.06)", radius: 8 }}
                     content={<ChartTooltipContent valueSuffix="회" />}
                     labelFormatter={(_, payload) =>
                       payload?.[0]?.payload?.name ?? ""
@@ -265,9 +335,9 @@ export default function StatsPage() {
                   />
                   <Bar
                     dataKey="clicks"
-                    fill="var(--color-clicks)"
-                    radius={[8, 8, 0, 0]}
-                    maxBarSize={40}
+                    fill="url(#clicksBarGradient)"
+                    radius={[10, 10, 4, 4]}
+                    maxBarSize={38}
                   />
                 </BarChart>
               </ChartContainer>
@@ -275,23 +345,29 @@ export default function StatsPage() {
           </CardContent>
         </Card>
 
-        {/* 링크별 클릭 상세 목록 */}
+        {/* 링크별 클릭 상세 순위 카드 */}
         <Card className="p-0 overflow-hidden bg-card shadow-card border border-black/[0.03]">
-          <div className="flex items-center justify-between px-5 pt-4 pb-2 border-b border-border/40">
+          <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-border/50">
             <span className="text-sm font-bold text-foreground">
-              링크별 상세 ({sortedLinks.length})
+              링크별 순위{" "}
+              <span className="text-xs font-normal text-muted-foreground">
+                ({sortedLinks.length})
+              </span>
+            </span>
+            <span className="text-[11px] font-medium text-muted-foreground">
+              클릭수 높은 순
             </span>
           </div>
 
-          <div className="flex flex-col divide-y divide-border/60">
+          <div className="flex flex-col divide-y divide-border/50">
             {!isLoaded ? (
               <div className="p-5 space-y-3 animate-pulse">
                 {[0, 1, 2].map((idx) => (
-                  <div key={idx} className="h-10 rounded-xl bg-muted/70" />
+                  <div key={idx} className="h-12 rounded-xl bg-muted/70" />
                 ))}
               </div>
             ) : sortedLinks.length === 0 ? (
-              <div className="py-10 text-center text-xs text-muted-foreground">
+              <div className="py-12 text-center text-xs text-muted-foreground">
                 표시할 링크가 없어요.
               </div>
             ) : (
@@ -301,17 +377,29 @@ export default function StatsPage() {
                   totalClicks > 0 ? Math.round((clicks / totalClicks) * 100) : 0;
 
                 return (
-                  <div key={link.id} className="px-5 py-3.5 flex flex-col gap-2">
+                  <div
+                    key={link.id}
+                    className="px-5 py-4 flex flex-col gap-2.5 hover:bg-toss-grey-50/70 transition-colors"
+                  >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-4 text-xs font-bold text-muted-foreground text-center shrink-0">
+                        <span
+                          className={cn(
+                            "flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                            index === 0
+                              ? "bg-primary text-white shadow-xs"
+                              : index < 3
+                                ? "bg-secondary text-primary"
+                                : "bg-muted text-muted-foreground"
+                          )}
+                        >
                           {index + 1}
                         </span>
-                        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-[13px] bg-muted text-foreground">
                           {renderLinkIcon(link.icon)}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-bold text-foreground truncate">
+                          <p className="text-[14px] font-bold text-foreground truncate">
                             {link.title}
                           </p>
                           <p className="text-[11px] text-muted-foreground truncate">
@@ -320,18 +408,18 @@ export default function StatsPage() {
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="text-sm font-bold text-primary tabular-nums">
+                        <span className="inline-flex items-center rounded-full bg-secondary/70 px-2.5 py-0.5 text-xs font-bold text-primary tabular-nums">
                           {clicks.toLocaleString()}회
                         </span>
-                        <span className="block text-[10px] text-muted-foreground tabular-nums">
-                          {percent}%
+                        <span className="block text-[10px] font-medium text-muted-foreground tabular-nums mt-1">
+                          비중 {percent}%
                         </span>
                       </div>
                     </div>
 
-                    <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div className="h-2 w-full rounded-full bg-muted/90 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-primary transition-all duration-300"
+                        className="h-full rounded-full bg-gradient-to-r from-primary to-[#6ea8fe] transition-all duration-500"
                         style={{ width: `${percent}%` }}
                       />
                     </div>
@@ -341,6 +429,24 @@ export default function StatsPage() {
             )}
           </div>
         </Card>
+
+        {/* 하단 빠른 이동 */}
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
+          <Link
+            href="/"
+            className="flex h-11 items-center justify-center rounded-2xl bg-white border border-border/80 text-xs font-bold text-foreground hover:bg-muted/60 active:scale-[0.985] transition-all"
+          >
+            링크 관리하기
+          </Link>
+          {displayName && (
+            <Link
+              href={`/${encodeURIComponent(displayName)}`}
+              className="flex h-11 items-center justify-center rounded-2xl bg-primary text-xs font-bold text-white shadow-[0_4px_12px_rgba(49,130,246,0.22)] hover:bg-primary/90 active:scale-[0.985] transition-all"
+            >
+              내 공개 페이지 보기
+            </Link>
+          )}
+        </div>
       </main>
     </div>
   );

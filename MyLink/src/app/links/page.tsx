@@ -179,9 +179,12 @@ export default function LinksOnlyPage() {
       <main className="w-full max-w-[440px] flex flex-col gap-4">
         {/* 상단 헤더 */}
         <header className="flex h-[52px] items-center justify-between px-1">
-          <div className="flex items-center gap-2 text-[17px] font-bold text-foreground">
+          <Link
+            href="/"
+            className="flex items-center gap-2 text-[17px] font-bold text-foreground hover:opacity-80 transition-opacity"
+          >
             <span>🔗 바로가기 목록</span>
-          </div>
+          </Link>
           <div className="flex items-center gap-2">
             {user && displayName && (
               <Link
