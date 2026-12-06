@@ -11,7 +11,7 @@ import { ToastSimple } from "@/components/ui/toast-simple";
 import { AddLinkDialog } from "@/components/add-link-dialog";
 import { DeleteLinkDialog } from "@/components/delete-link-dialog";
 import { AuthHeaderActions } from "@/components/auth-header-actions";
-import { LoginRequiredCard } from "@/components/login-required-card";
+import { LandingPage } from "@/components/landing-page";
 import { ProfilePreviewDialog } from "@/components/profile-preview-dialog";
 import { EditProfileDialog } from "@/components/edit-profile-dialog";
 import {
@@ -153,8 +153,16 @@ export default function Home() {
     }
   };
 
+  const isLandingView = !isAuthLoading && !user;
+
   return (
-    <div className="min-h-screen bg-background flex justify-center items-start px-4 pt-6 pb-32">
+    <div
+      className={
+        isLandingView
+          ? "min-h-screen bg-background flex justify-center items-start px-4 sm:px-6 pt-6 pb-16"
+          : "min-h-screen bg-background flex justify-center items-start px-4 pt-6 pb-32"
+      }
+    >
       {/* 토스 피드백 토스트 */}
       <ToastSimple message={toastMessage} />
 
@@ -203,7 +211,13 @@ export default function Home() {
         }}
       />
 
-      <main className="w-full max-w-[440px] flex flex-col gap-4">
+      <main
+        className={
+          isLandingView
+            ? "w-full max-w-5xl flex flex-col gap-6"
+            : "w-full max-w-[440px] flex flex-col gap-4"
+        }
+      >
         {/* 상단 앱바 (TopBar) */}
         <header className="flex h-[52px] items-center justify-between px-1">
           <Link
@@ -226,7 +240,7 @@ export default function Home() {
               <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
               <path d="M16 3.13a4 4 0 0 1 0 7.75" />
             </svg>
-            <span>프로필</span>
+            <span>{isLandingView ? "마이링크" : "프로필"}</span>
           </Link>
 
           <div className="flex items-center gap-1">
@@ -325,7 +339,7 @@ export default function Home() {
             </div>
           </Card>
         ) : !user ? (
-          <LoginRequiredCard
+          <LandingPage
             isAuthenticating={isAuthenticating}
             onSignIn={handleSignIn}
           />
